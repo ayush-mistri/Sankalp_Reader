@@ -1,0 +1,6 @@
+@SankalpReader.Api_HostAddress = http://localhost:5000
+
+GET {{SankalpReader.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
