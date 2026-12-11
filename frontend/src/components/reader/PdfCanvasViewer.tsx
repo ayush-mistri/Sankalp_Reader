@@ -1,0 +1,574 @@
+"use client";
+
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from "lucide-react";
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+interface PdfCanvasViewerProps {
+  fileUrl: string;
+  initialPage?: number;
+  layoutMode?: "slides" | "scroll";
+  onPageChange?: (page: number, totalPages: number) => void;
+}
+
+interface PdfScrollPageProps {
+  doc: PDFDocumentProxy;
+  pageNum: number;
+  scale: number;
+  aspectRatio: number;
+  onVisible: (pageNum: number) => void;
+}
+
+function PdfScrollPage({ doc, pageNum, scale, aspectRatio, onVisible }: PdfScrollPageProps) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [inView, setInView] = useState(pageNum <= 2);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+
+    const root = el.closest("[data-reader-scroll-root]") as HTMLElement | null;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            setInView(true);
+            if (entry.intersectionRatio >= 0.45) {
+              onVisible(pageNum);
+            }
+          }
+        }
+      },
+      {
+        root,
+        rootMargin: "420px 0px",
+        threshold: [0.05, 0.45],
+      }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [pageNum, onVisible]);
+
+  useEffect(() => {
+    if (!inView) return;
+    let cancelled = false;
+    let renderTask: { cancel: () => void; promise: Promise<void> } | null = null;
+
+    async function draw() {
+      try {
+        const page = await doc.getPage(pageNum);
+        if (cancelled) return;
+        const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+        const viewport = page.getViewport({ scale });
+        const w = Math.floor(viewport.width);
+        const h = Math.floor(viewport.height);
+        setSize({ w, h });
+
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+
+        canvas.width = Math.floor(viewport.width * dpr);
+        canvas.height = Math.floor(viewport.height * dpr);
+        canvas.style.width = `${w}px`;
+        canvas.style.height = `${h}px`;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const task = page.render({ canvasContext: ctx, viewport, canvas });
+        renderTask = task;
+        await task.promise;
+      } catch {
+        // Ignore cancellation
+      }
+    }
+
+    draw();
+    return () => {
+      cancelled = true;
+      renderTask?.cancel();
+    };
+  }, [doc, pageNum, scale, inView]);
+
+  const fallbackW = Math.round(595 * scale);
+  const fallbackH = Math.round(fallbackW * aspectRatio);
+
+  return (
+    <div
+      ref={hostRef}
+      data-pdf-scroll-page={pageNum}
+      className="relative flex flex-col items-center scroll-mt-4"
+    >
+      <div
+        className="relative overflow-hidden rounded-[6px] border border-[var(--border)] bg-white shadow-[var(--shadow-paper)]"
+        style={{
+          width: `${size?.w ?? fallbackW}px`,
+          minHeight: `${size?.h ?? fallbackH}px`,
+          maxWidth: "100%",
+        }}
+      >
+        <canvas ref={canvasRef} className="block h-auto max-w-full bg-white" />
+      </div>
+      <span className="mt-1.5 font-mono text-[10px] font-medium text-[var(--muted)] tabular-nums">
+        Page {pageNum}
+      </span>
+    </div>
+  );
+}
+
+export function PdfCanvasViewer({
+  fileUrl,
+  initialPage = 1,
+  layoutMode = "slides",
+  onPageChange,
+}: PdfCanvasViewerProps) {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [loadedPdf, setLoadedPdf] = useState<{
+    url: string;
+    doc: PDFDocumentProxy;
+    numPages: number;
+    baseWidth: number;
+    baseHeight: number;
+  } | null>(null);
+  const [pageState, setPageState] = useState<{
+    url: string;
+    page: number;
+    input: string;
+    dir: "next" | "prev";
+    moved: boolean;
+  }>({
+    url: fileUrl,
+    page: initialPage,
+    input: String(initialPage),
+    dir: "next",
+    moved: false,
+  });
+  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 820, h: 680 });
+  const [pageDims, setPageDims] = useState<{ width: number; height: number } | null>(null);
+  const [zoomFactor, setZoomFactor] = useState(1);
+  const [renderedKey, setRenderedKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const pageNumber = pageState.url === fileUrl ? pageState.page : initialPage;
+  const pageInput = pageState.url === fileUrl ? pageState.input : String(initialPage);
+  const slideDir = pageState.url === fileUrl ? pageState.dir : "next";
+  const hasMoved = pageState.url === fileUrl ? pageState.moved : false;
+
+  // Measure container size dynamically so Slide mode auto-fits the PDF page cleanly without scrolling
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0) {
+        setStageSize((prev) =>
+          Math.abs(prev.w - rect.width) >= 6 || Math.abs(prev.h - rect.height) >= 6
+            ? { w: rect.width, h: rect.height }
+            : prev
+        );
+      }
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [layoutMode]);
+
+  // Load PDF document once per fileUrl
+  useEffect(() => {
+    let cancelled = false;
+    let activeTask: { destroy: () => Promise<void> } | null = null;
+
+    async function loadDocument() {
+      try {
+        const pdfjs = await import("pdfjs-dist");
+        pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+        const loadingTask = pdfjs.getDocument({ url: fileUrl });
+        activeTask = loadingTask;
+        const doc = await loadingTask.promise;
+        if (cancelled) {
+          await loadingTask.destroy();
+          return;
+        }
+        const firstPage = await doc.getPage(1);
+        const vp = firstPage.getViewport({ scale: 1 });
+        if (cancelled) return;
+        setError(null);
+        setPageDims({ width: vp.width, height: vp.height });
+        setLoadedPdf({
+          url: fileUrl,
+          doc,
+          numPages: doc.numPages,
+          baseWidth: vp.width,
+          baseHeight: vp.height,
+        });
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Could not open this PDF file.");
+        }
+      }
+    }
+
+    loadDocument();
+    return () => {
+      cancelled = true;
+      if (activeTask) {
+        activeTask.destroy().catch(() => {});
+      }
+    };
+  }, [fileUrl]);
+
+  const totalPages = loadedPdf?.url === fileUrl ? loadedPdf.numPages : 1;
+  const safePage = Math.min(Math.max(1, pageNumber), totalPages);
+  const baseW = pageDims?.width ?? loadedPdf?.baseWidth ?? 595;
+  const baseH = pageDims?.height ?? loadedPdf?.baseHeight ?? 842;
+
+  const computedFitScale =
+    layoutMode === "slides"
+      ? Math.min(
+          Math.max(220, stageSize.w - 28) / baseW,
+          Math.max(240, stageSize.h - 24) / baseH
+        )
+      : Math.min(Math.max(260, stageSize.w - 36), 900) / baseW;
+
+  const effectiveScale = Math.max(
+    0.35,
+    Math.min(2.6, Number((computedFitScale * zoomFactor).toFixed(3)))
+  );
+  const activeKey = `${fileUrl}:${safePage}:${effectiveScale}:${layoutMode}`;
+
+  // Render active page in Slide mode
+  useEffect(() => {
+    if (layoutMode !== "slides" || !loadedPdf || loadedPdf.url !== fileUrl) return;
+    let cancelled = false;
+    let activeRenderTask: { cancel: () => void; promise: Promise<void> } | null = null;
+
+    async function renderActivePage() {
+      try {
+        const page = await loadedPdf!.doc.getPage(safePage);
+        if (cancelled) return;
+
+        const baseVp = page.getViewport({ scale: 1 });
+        setPageDims((prev) =>
+          !prev || Math.abs(prev.width - baseVp.width) > 1 || Math.abs(prev.height - baseVp.height) > 1
+            ? { width: baseVp.width, height: baseVp.height }
+            : prev
+        );
+
+        const fit = Math.min(
+          Math.max(220, stageSize.w - 28) / baseVp.width,
+          Math.max(240, stageSize.h - 24) / baseVp.height
+        );
+        const renderScale = Math.max(0.35, Math.min(2.6, fit * zoomFactor));
+
+        const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+        const viewport = page.getViewport({ scale: renderScale });
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+
+        canvas.width = Math.floor(viewport.width * dpr);
+        canvas.height = Math.floor(viewport.height * dpr);
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const renderTask = page.render({ canvasContext: ctx, viewport, canvas });
+        activeRenderTask = renderTask;
+        await renderTask.promise;
+        if (cancelled) return;
+
+        setError(null);
+        setRenderedKey(activeKey);
+        onPageChange?.(safePage, loadedPdf!.numPages);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        if (!cancelled && !msg.toLowerCase().includes("cancel")) {
+          setError(msg || "Could not render PDF page.");
+        }
+      }
+    }
+
+    renderActivePage();
+    return () => {
+      cancelled = true;
+      activeRenderTask?.cancel();
+    };
+  }, [loadedPdf, fileUrl, safePage, layoutMode, stageSize.w, stageSize.h, zoomFactor, activeKey, onPageChange]);
+
+  const goToPage = useCallback(
+    (next: number) => {
+      const clamped = Math.min(Math.max(1, next), totalPages);
+      setPageState({
+        url: fileUrl,
+        page: clamped,
+        input: String(clamped),
+        dir: clamped >= safePage ? "next" : "prev",
+        moved: true,
+      });
+      if (layoutMode === "scroll") {
+        const target = document.querySelector(`[data-pdf-scroll-page="${clamped}"]`);
+        target?.scrollIntoView({ behavior: "smooth", block: "start" });
+        onPageChange?.(clamped, totalPages);
+      }
+    },
+    [fileUrl, layoutMode, onPageChange, safePage, totalPages]
+  );
+
+  const handleScrollVisible = useCallback(
+    (visiblePage: number) => {
+      setPageState((prev) => {
+        if (prev.url === fileUrl && prev.page === visiblePage) return prev;
+        return {
+          url: fileUrl,
+          page: visiblePage,
+          input: String(visiblePage),
+          dir: visiblePage >= prev.page ? "next" : "prev",
+          moved: false,
+        };
+      });
+      if (loadedPdf && loadedPdf.url === fileUrl) {
+        onPageChange?.(visiblePage, loadedPdf.numPages);
+      }
+    },
+    [fileUrl, loadedPdf, onPageChange]
+  );
+
+  useEffect(() => {
+    if (layoutMode !== "slides") return;
+    function onKeyDown(e: KeyboardEvent) {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        goToPage(safePage + 1);
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        goToPage(safePage - 1);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [layoutMode, safePage, goToPage]);
+
+  const isLoadingDoc = loadedPdf?.url !== fileUrl && !error;
+  const isRenderingPage =
+    layoutMode === "slides" && (isLoadingDoc || (renderedKey !== activeKey && !error));
+  const slideClass = hasMoved
+    ? slideDir === "next"
+      ? "page-slide-next"
+      : "page-slide-prev"
+    : "";
+
+  return (
+    <div
+      className={
+        layoutMode === "slides"
+          ? "flex min-h-0 flex-1 flex-col items-center gap-2.5"
+          : "flex flex-col items-center gap-4"
+      }
+    >
+      <div
+        className={`flex w-full shrink-0 flex-wrap items-center justify-between gap-2 rounded-[11px] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-1.5 ${
+          layoutMode === "scroll" ? "sticky top-2 z-20 shadow-sm" : ""
+        }`}
+      >
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={safePage <= 1 || isLoadingDoc}
+            onClick={() => goToPage(safePage - 1)}
+            aria-label="Previous page"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const parsed = Number.parseInt(pageInput, 10);
+              if (Number.isFinite(parsed)) goToPage(parsed);
+            }}
+            className="flex items-center gap-1.5 px-1 text-xs font-medium text-[var(--text)]"
+          >
+            <span>Page</span>
+            <input
+              type="text"
+              inputMode="numeric"
+              aria-label="Jump to PDF page"
+              value={pageInput}
+              onChange={(e) =>
+                setPageState({
+                  url: fileUrl,
+                  page: safePage,
+                  input: e.target.value,
+                  dir: slideDir,
+                  moved: hasMoved,
+                })
+              }
+              onBlur={() => {
+                const parsed = Number.parseInt(pageInput, 10);
+                if (Number.isFinite(parsed)) goToPage(parsed);
+                else
+                  setPageState({
+                    url: fileUrl,
+                    page: safePage,
+                    input: String(safePage),
+                    dir: slideDir,
+                    moved: hasMoved,
+                  });
+              }}
+              className="h-7 w-11 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-center font-mono text-xs text-[var(--text)] tabular-nums focus:border-[var(--accent)] focus:outline-none"
+            />
+            <span className="text-[var(--muted)] tabular-nums">of {totalPages}</span>
+          </form>
+
+          <button
+            type="button"
+            disabled={safePage >= totalPages || isLoadingDoc}
+            onClick={() => goToPage(safePage + 1)}
+            aria-label="Next page"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setZoomFactor((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
+            aria-label="Zoom out"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)]"
+          >
+            <ZoomOut className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoomFactor(1)}
+            title="Fit page to screen"
+            className="min-w-[44px] rounded-[6px] px-1.5 py-1 text-center font-mono text-[11px] font-medium text-[var(--muted)] tabular-nums hover:bg-[var(--surface)] hover:text-[var(--text)]"
+          >
+            {zoomFactor === 1 ? "Fit" : `${Math.round(zoomFactor * 100)}%`}
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoomFactor((z) => Math.min(2.4, Number((z + 0.15).toFixed(2))))}
+            aria-label="Zoom in"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)]"
+          >
+            <ZoomIn className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {error ? (
+        <p className="w-full rounded-[12px] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-sm text-[var(--danger-text)]">
+          {error}
+        </p>
+      ) : layoutMode === "scroll" ? (
+        <div
+          ref={stageRef}
+          className="flex w-full flex-col items-center gap-5 rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-4 shadow-[var(--shadow-paper)]"
+        >
+          {isLoadingDoc || !loadedPdf || loadedPdf.url !== fileUrl ? (
+            <p className="py-12 text-xs font-medium text-[var(--muted)]">
+              Opening PDF document...
+            </p>
+          ) : (
+            Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
+              <PdfScrollPage
+                key={`${fileUrl}-scroll-${pageNum}`}
+                doc={loadedPdf.doc}
+                pageNum={pageNum}
+                scale={effectiveScale}
+                aspectRatio={baseH / Math.max(1, baseW)}
+                onVisible={handleScrollVisible}
+              />
+            ))
+          )}
+        </div>
+      ) : (
+        <div
+          ref={stageRef}
+          onTouchStart={(e) => {
+            const t = e.changedTouches?.[0];
+            if (t) touchStartRef.current = { x: t.clientX, y: t.clientY };
+          }}
+          onTouchEnd={(e) => {
+            const start = touchStartRef.current;
+            const end = e.changedTouches?.[0];
+            touchStartRef.current = null;
+            if (!start || !end) return;
+            const dx = end.clientX - start.x;
+            const dy = end.clientY - start.y;
+            if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+              if (dx < 0 && safePage < totalPages) goToPage(safePage + 1);
+              else if (dx > 0 && safePage > 1) goToPage(safePage - 1);
+            }
+          }}
+          className={`relative flex min-h-0 w-full flex-1 justify-center rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-2.5 shadow-[var(--shadow-paper)] ${
+            zoomFactor > 1 ? "items-start overflow-auto" : "items-center overflow-hidden"
+          }`}
+        >
+          {isRenderingPage && (
+            <div className="absolute inset-0 z-10 flex items-center justify-center bg-[var(--surface)]/75 text-xs font-medium text-[var(--muted)]">
+              {isLoadingDoc ? "Opening PDF document..." : "Rendering page..."}
+            </div>
+          )}
+          <div key={safePage} className={slideClass}>
+            <canvas ref={canvasRef} className="block rounded-[4px] bg-white shadow-sm" />
+          </div>
+        </div>
+      )}
+
+      {!error && layoutMode === "slides" && totalPages > 1 && (
+        <div className="pointer-events-none shrink-0 flex w-full justify-center pb-0.5">
+          <div
+            role="navigation"
+            aria-label="PDF page navigation"
+            className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)]/95 px-2.5 py-1.5 text-xs shadow-[var(--shadow-lift)] backdrop-blur-md"
+          >
+            <button
+              type="button"
+              disabled={safePage <= 1 || isLoadingDoc}
+              onClick={() => goToPage(safePage - 1)}
+              aria-label="Previous PDF page"
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-4 font-semibold text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              <span>Back</span>
+            </button>
+
+            <span className="px-2.5 font-mono text-xs font-medium text-[var(--muted)] tabular-nums">
+              {safePage} / {totalPages}
+            </span>
+
+            <button
+              type="button"
+              disabled={safePage >= totalPages || isLoadingDoc}
+              onClick={() => goToPage(safePage + 1)}
+              aria-label="Next PDF page"
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[var(--accent)] px-4 font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40"
+            >
+              <span>Next</span>
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
