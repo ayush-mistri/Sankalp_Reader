@@ -40,19 +40,13 @@ public sealed class ReaderController : ControllerBase
             .ThenBy(h => h.CreatedAtUtc)
             .ToListAsync(cancellationToken);
 
-        var notes = await _db.Notes
-            .AsNoTracking()
-            .Where(n => n.UserId == userId && n.BookId == bookId && !n.IsDeleted)
-            .OrderByDescending(n => n.CreatedAtUtc)
-            .ToListAsync(cancellationToken);
-
         var bookmarks = await _db.Bookmarks
             .AsNoTracking()
             .Where(b => b.UserId == userId && b.BookId == bookId)
             .OrderBy(b => b.PageNumber)
             .ToListAsync(cancellationToken);
 
-        return Ok(new { progress, highlights, notes, bookmarks });
+        return Ok(new { progress, highlights, bookmarks });
     }
 
     [HttpPut("progress")]
@@ -114,25 +108,8 @@ public sealed class ReaderController : ControllerBase
         };
         _db.Highlights.Add(highlight);
 
-        Note? note = null;
-        if (!string.IsNullOrWhiteSpace(request.NoteContent))
-        {
-            note = new Note
-            {
-                Id = Guid.NewGuid(),
-                UserId = userId,
-                BookId = bookId,
-                HighlightId = highlight.Id,
-                PageNumber = request.PageNumber,
-                Content = request.NoteContent.Trim(),
-                CreatedAtUtc = now,
-                UpdatedAtUtc = now
-            };
-            _db.Notes.Add(note);
-        }
-
         await _db.SaveChangesAsync(cancellationToken);
-        return Ok(new { highlight, note });
+        return Ok(new { highlight });
     }
 
     [HttpDelete("highlights/{highlightId:guid}")]

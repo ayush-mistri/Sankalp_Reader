@@ -9,14 +9,10 @@ import { AdminContentInline } from "@/components/dashboard/AdminContentInline";
 import { BillingContentInline } from "@/components/dashboard/BillingContentInline";
 import { DashboardContent } from "@/components/dashboard/DashboardContent";
 import { DashboardSidebar, type DashboardTab } from "@/components/dashboard/DashboardSidebar";
-import { FlashcardsContentInline } from "@/components/dashboard/FlashcardsContentInline";
 import { HelpContentInline } from "@/components/dashboard/HelpContentInline";
-import { ImportContentInline } from "@/components/dashboard/ImportContentInline";
 import { LibraryContentInline } from "@/components/dashboard/LibraryContentInline";
-import { NotesContentInline } from "@/components/dashboard/NotesContentInline";
 import { ProfileMenu, type ProfileSection } from "@/components/dashboard/ProfileMenu";
 import { SettingsContentInline } from "@/components/dashboard/SettingsContentInline";
-import { StatsContentInline } from "@/components/dashboard/StatsContentInline";
 import { ReaderWorkspace } from "@/components/reader/ReaderWorkspace";
 import {
   getLibrarySnapshot,
@@ -30,10 +26,6 @@ import type { BillingPlanId } from "@/lib/types";
 const TAB_TITLES: Record<DashboardTab, string> = {
   home: "Overview",
   library: "Library",
-  notes: "Notes & Highlights",
-  flashcards: "Flashcards & Revision",
-  stats: "Stats & Study Habits",
-  import: "Import & Export",
 };
 
 export default function DashboardPage() {
@@ -225,14 +217,6 @@ export default function DashboardPage() {
             >
               {activeTab === "home" && <DashboardContent onOpenBook={handleOpenBook} />}
               {activeTab === "library" && <LibraryContentInline onOpenBook={handleOpenBook} />}
-              {activeTab === "notes" && <NotesContentInline onOpenBook={handleOpenBook} />}
-              {activeTab === "flashcards" && <FlashcardsContentInline />}
-              {activeTab === "stats" && <StatsContentInline />}
-              {activeTab === "import" && (
-                <ImportContentInline
-                  onOpenSettings={() => handleSelectProfileSection("settings")}
-                />
-              )}
             </div>
           )}
         </section>

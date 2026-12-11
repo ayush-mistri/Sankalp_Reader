@@ -16,11 +16,8 @@ public sealed class AppDbContext : DbContext
     public DbSet<PaymentOrder> PaymentOrders => Set<PaymentOrder>();
     public DbSet<Book> Books => Set<Book>();
     public DbSet<Highlight> Highlights => Set<Highlight>();
-    public DbSet<Note> Notes => Set<Note>();
     public DbSet<Bookmark> Bookmarks => Set<Bookmark>();
     public DbSet<ReadingProgress> ReadingProgresses => Set<ReadingProgress>();
-    public DbSet<FlashcardDeck> FlashcardDecks => Set<FlashcardDeck>();
-    public DbSet<Flashcard> Flashcards => Set<Flashcard>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

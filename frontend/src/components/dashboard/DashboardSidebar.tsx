@@ -3,13 +3,10 @@
 import Link from "next/link";
 import {
   BarChart3,
-  FileText,
   Home,
-  Layers,
   Library,
   LogIn,
   LogOut,
-  Upload,
 } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { UserAvatar } from "@/components/auth/UserAvatar";
@@ -23,11 +20,7 @@ import {
 
 export type DashboardTab =
   | "home"
-  | "library"
-  | "notes"
-  | "flashcards"
-  | "stats"
-  | "import";
+  | "library";
 
 interface DashboardSidebarProps {
   activeTab: DashboardTab;
@@ -40,10 +33,6 @@ interface DashboardSidebarProps {
 const NAV_ITEMS: { id: DashboardTab; label: string; icon: typeof Home }[] = [
   { id: "home", label: "Overview", icon: Home },
   { id: "library", label: "Library", icon: Library },
-  { id: "notes", label: "Notes", icon: FileText },
-  { id: "flashcards", label: "Flashcards", icon: Layers },
-  { id: "stats", label: "Stats", icon: BarChart3 },
-  { id: "import", label: "Import", icon: Upload },
 ];
 
 export function DashboardSidebar({
