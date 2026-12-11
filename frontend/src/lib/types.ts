@@ -1,0 +1,59 @@
+export interface UserProfile {
+  id: string;
+  email: string;
+  fullName: string;
+  plan: string;
+  isEmailVerified: boolean;
+  usedStorageBytes: number;
+  maxStorageBytes: number;
+  maxFileSizeBytes: number;
+  hasPassword?: boolean;
+  linkedProviders?: string[];
+  avatarUrl?: string | null;
+  lastLoginAtUtc?: string | null;
+  currentDevice?: string | null;
+}
+
+export interface AuthResponse {
+  accessToken: string;
+  user: UserProfile;
+}
+
+export type BillingPlanId = "monthly" | "six_month";
+
+export interface CheckoutIntentResponse {
+  orderId: string;
+  plan: BillingPlanId;
+  currency: string;
+  amountInr: number;
+  amountUsd: string;
+  discountApplied: boolean;
+  boundEmail: string;
+  boundName: string;
+  singleSessionLocked: boolean;
+  deviceLabel?: string | null;
+  gatewayConfigured: boolean;
+  status: string;
+  message: string;
+}
+
+export interface BookItem {
+  id: string;
+  title: string;
+  author: string | null;
+  format: "pdf" | "epub" | "txt";
+  originalFileName: string;
+  sizeBytes: number;
+  createdAtUtc: string;
+}
+
+export interface RequestUploadUrlResponse {
+  bookId: string;
+  uploadUrl: string;
+  objectKey: string;
+}
+
+export interface DownloadUrlResponse {
+  downloadUrl: string;
+  expiresAtUtc: string;
+}
