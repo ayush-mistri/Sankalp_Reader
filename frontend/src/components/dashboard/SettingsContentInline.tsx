@@ -1,0 +1,264 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Download, ShieldCheck, Trash2, User } from "lucide-react";
+import { FormEvent, useState } from "react";
+import { UserAvatar } from "@/components/auth/UserAvatar";
+import { StorageMeter } from "@/components/ui/StorageMeter";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { apiFetch, setAuthSession, updateAuthUser } from "@/lib/api";
+import { useAuthSession } from "@/lib/useAuthSession";
+
+export function SettingsContentInline({
+  onOpenAuth,
+}: {
+  onOpenAuth?: (mode: "login" | "register") => void;
+}) {
+  const router = useRouter();
+  const { user, checked } = useAuthSession();
+  const [editedName, setEditedName] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const loading = !checked;
+  const fullName = editedName ?? user?.fullName ?? "";
+
+  async function handleSaveProfile(e: FormEvent) {
+    e.preventDefault();
+    if (!user) return;
+    setSaving(true);
+    setMessage(null);
+    setError(null);
+    try {
+      await apiFetch("/api/account/profile", {
+        method: "PATCH",
+        body: JSON.stringify({ fullName }),
+      });
+      updateAuthUser({ fullName });
+      setEditedName(null);
+      setMessage("Profile updated.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update profile.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleExportData() {
+    setError(null);
+    try {
+      const res = await fetch("/api/account/export", { credentials: "include" });
+      if (!res.ok) throw new Error("Sign in to export your synced account data.");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "sankalp-reader-export.json";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Export failed.");
+    }
+  }
+
+  async function executeDeleteAccount() {
+    try {
+      await apiFetch("/api/account", { method: "DELETE" });
+      setAuthSession(null, null);
+      router.replace("/");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete account.");
+    }
+  }
+
+  return (
+    <main className="w-full space-y-6">
+      <div className="border-b border-[var(--border)] pb-5">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
+          Account &amp; Privacy
+        </p>
+        <h1 className="mt-1 font-serif text-[28px] sm:text-[34px] font-semibold leading-tight text-[var(--text)]">
+          Settings &amp; Preferences
+        </h1>
+        <p className="mt-1 text-[14px] text-[var(--muted)]">
+          Manage your profile details, cloud sync status, and GDPR export or deletion controls.
+        </p>
+      </div>
+
+      {loading ? (
+        <div className="shadow-classic-card rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-6 text-sm text-[var(--muted)]">
+          Checking session status...
+        </div>
+      ) : !user ? (
+        <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr] items-start">
+          <div className="shadow-classic-card space-y-4 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8">
+            <div className="inline-flex h-11 w-11 items-center justify-center rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--accent)]">
+              <User className="h-5 w-5" strokeWidth={1.75} />
+            </div>
+            <h2 className="font-serif text-2xl font-semibold text-[var(--text)]">
+              You are browsing as a guest
+            </h2>
+            <p className="text-sm leading-relaxed text-[var(--muted)]">
+              Sign in or create a free private vault to sync reading progress across devices,
+              update your profile name, and download your encrypted account archive.
+            </p>
+            <div className="flex flex-wrap gap-3 pt-2">
+              <Link
+                href="/login"
+                onClick={(e) => {
+                  if (onOpenAuth) {
+                    e.preventDefault();
+                    onOpenAuth("login");
+                  }
+                }}
+                className="inline-flex min-h-[42px] items-center rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-5 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)]"
+              >
+                Log in
+              </Link>
+              <Link
+                href="/register"
+                onClick={(e) => {
+                  if (onOpenAuth) {
+                    e.preventDefault();
+                    onOpenAuth("register");
+                  }
+                }}
+                className="inline-flex min-h-[42px] items-center rounded-[10px] bg-[var(--accent)] px-5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
+              >
+                Create free account
+              </Link>
+            </div>
+          </div>
+
+          <div className="space-y-5">
+            <StorageMeter usedBytes={42 * 1024 * 1024} maxBytes={100 * 1024 * 1024} isGuest />
+            <div className="shadow-classic-card rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-5 space-y-2">
+              <div className="flex items-center gap-2 text-[var(--accent)]">
+                <ShieldCheck className="h-4 w-4" />
+                <h3 className="font-serif text-base font-semibold text-[var(--text)]">
+                  Private by Design
+                </h3>
+              </div>
+              <p className="text-xs leading-relaxed text-[var(--muted)]">
+                Your uploads, highlights, and vocabulary remain private and are never shared or used
+                for model training.
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr] items-start">
+          <div className="space-y-6">
+            <form
+              onSubmit={handleSaveProfile}
+              className="shadow-classic-card space-y-4 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-6"
+            >
+              <div className="flex items-center gap-3.5">
+                <UserAvatar
+                  name={user.fullName}
+                  email={user.email}
+                  avatarUrl={user.avatarUrl}
+                  size={52}
+                />
+                <div>
+                  <h2 className="font-serif text-xl font-semibold text-[var(--text)]">Profile</h2>
+                  <p className="text-xs text-[var(--muted)]">{user.plan} plan</p>
+                </div>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
+                  Email
+                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <p className="text-sm text-[var(--text)]">{user.email}</p>
+                  {user.linkedProviders?.includes("google") && (
+                    <span className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text)]">
+                      Google linked
+                    </span>
+                  )}
+                  {user.hasPassword !== false && (
+                    <span className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--muted)]">
+                      Password enabled
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div>
+                <label
+                  htmlFor="settingsFullName"
+                  className="block text-xs font-semibold uppercase tracking-wider text-[var(--muted)]"
+                >
+                  Full name
+                </label>
+                <input
+                  id="settingsFullName"
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setEditedName(e.target.value)}
+                  className="mt-1.5 block w-full rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+                />
+              </div>
+              {message && <p className="text-xs font-medium text-[var(--accent)]">{message}</p>}
+              {error && <p className="text-xs font-medium text-[var(--danger-text)]">{error}</p>}
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex min-h-[42px] items-center rounded-[10px] bg-[var(--accent)] px-5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
+              >
+                {saving ? "Saving..." : "Save changes"}
+              </button>
+            </form>
+
+            <div className="shadow-classic-card space-y-4 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-6">
+              <h2 className="font-serif text-xl font-semibold text-[var(--text)]">
+                Data &amp; Privacy (GDPR)
+              </h2>
+              <p className="text-sm text-[var(--muted)]">
+                Download a complete JSON copy of your profile and library metadata, or permanently
+                delete your account.
+              </p>
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={handleExportData}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)]"
+                >
+                  <Download className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
+                  Export My Data
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteOpen(true)}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-[10px] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 text-xs font-semibold text-[var(--danger-text)]"
+                >
+                  <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                  Delete Account
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-5">
+            <StorageMeter usedBytes={user.usedStorageBytes} maxBytes={user.maxStorageBytes} />
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Delete your account?"
+        description="Permanently delete your account and all uploaded books? This cannot be undone."
+        confirmLabel="Delete Account"
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={() => {
+          setConfirmDeleteOpen(false);
+          void executeDeleteAccount();
+        }}
+      />
+    </main>
+  );
+}
