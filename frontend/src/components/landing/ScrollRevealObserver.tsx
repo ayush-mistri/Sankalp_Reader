@@ -17,7 +17,7 @@ export function ScrollRevealObserver() {
         el.dataset.scrollReveal = "shown";
         const tid = window.setTimeout(() => {
           delete el.dataset.scrollReveal;
-        }, 420);
+        }, 850);
         cleanups.push(tid);
       } else {
         delete el.dataset.scrollReveal;

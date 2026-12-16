@@ -3,43 +3,20 @@
 import Link from "next/link";
 import { Search, BookOpen, LogIn } from "lucide-react";
 import { useState } from "react";
+import { SankalpLogo } from "@/components/SankalpLogo";
 
 export function DashboardHeader() {
   const [searchQuery, setSearchQuery] = useState("");
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[#C2E2CC] bg-[#FFFFFF]/80 backdrop-blur-md">
-      <div className="mx-auto flex h-16 w-[85%] max-w-[1720px] items-center justify-between gap-4 max-[860px]:w-full max-[860px]:px-5">
+    <header className="sticky top-0 z-40 border-b border-[#C2E2CC] bg-[#FFFFFF]/85 backdrop-blur-md">
+      <div className="mx-auto flex h-16 w-full max-w-[1600px] items-center justify-between gap-3 px-4 sm:px-7 lg:px-10">
         {/* Left: Brand */}
         <Link
           href="/"
-          className="flex items-center gap-2.5 text-[#0F3D2A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14804A]"
+          className="flex min-w-0 items-center gap-2.5 text-[#0F3D2A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14804A]"
         >
-          <div className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[#083B25] text-[#43C284] shadow-sm">
-            <svg width="20" height="20" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-              <path
-                d="M5 7.5C5 6.67 5.67 6 6.5 6H14.5C15.33 6 16 6.67 16 7.5V25.5C14.8 24.7 13 24.5 11.5 24.5H6.5C5.67 24.5 5 23.83 5 23V7.5Z"
-                stroke="#43C284"
-                strokeWidth="1.75"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M27 7.5C27 6.67 26.33 6 25.5 6H17.5C16.67 6 16 6.67 16 7.5V25.5C17.2 24.7 19 24.5 20.5 24.5H25.5C26.33 24.5 27 23.83 27 23V7.5Z"
-                stroke="#43C284"
-                strokeWidth="1.75"
-                strokeLinejoin="round"
-              />
-              <path d="M20.5 6V15.5L22.5 13.75L24.5 15.5V6" fill="#14804A" />
-            </svg>
-          </div>
-          <div>
-            <span className="font-serif text-lg font-semibold tracking-tight text-[#0F3D2A]">
-              Sankalp Reader
-            </span>
-            <span className="block text-[11px] font-medium text-[#3F6B55]">
-              Read & Remember
-            </span>
-          </div>
+          <SankalpLogo size={34} />
         </Link>
 
         {/* Center: Global Search Bar */}

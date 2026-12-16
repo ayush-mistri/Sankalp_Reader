@@ -144,7 +144,7 @@ function BillingCheckoutDialogInner({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="dialog-enter shadow-classic-hero flex w-full max-w-md cursor-default flex-col overflow-y-auto rounded-[22px] border border-[var(--border)] bg-[var(--surface)] p-6 text-[var(--text)] sm:max-h-[92dvh]"
+        className="dialog-enter shadow-classic-hero flex w-full max-w-md max-h-[92dvh] cursor-default flex-col overflow-y-auto rounded-[22px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 text-[var(--text)]"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -177,9 +177,9 @@ function BillingCheckoutDialogInner({
               </div>
               <p className="text-xs leading-relaxed text-[var(--muted)]">{orderResult.message}</p>
               <div className="space-y-1 border-t border-[var(--border)] pt-2.5 text-xs">
-                <p className="flex justify-between gap-2">
+                <p className="flex flex-wrap justify-between gap-2">
                   <span className="text-[var(--muted)]">Account owner</span>
-                  <span className="font-semibold text-[var(--text)]">{orderResult.boundEmail}</span>
+                  <span className="min-w-0 break-all font-semibold text-[var(--text)]">{orderResult.boundEmail}</span>
                 </p>
                 <p className="flex justify-between gap-2">
                   <span className="text-[var(--muted)]">Total due</span>
@@ -301,7 +301,7 @@ function BillingCheckoutDialogInner({
             >
               {submitting
                 ? "Verifying account & creating order..."
-                : `Verify & Continue to Pay $${usd} (₹${inr})`}
+                : `Verify & Continue to Pay ₹${inr} ($${usd})`}
             </button>
           </form>
         )}

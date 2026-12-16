@@ -81,16 +81,16 @@ export default function SettingsPage() {
   return (
     <div className="min-h-screen bg-[#FFFFFF] text-[#0F3D2A]">
       <header className="sticky top-0 z-40 h-16 border-b border-[#D3E8DA] bg-[#FFFFFF]/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-full w-[80%] max-w-[1680px] items-center justify-between max-[860px]:w-full max-[860px]:px-5">
+        <div className="mx-auto flex h-full w-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-7 lg:px-10">
           <Link
             href="/dashboard"
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-[10px] border border-[#D3E8DA] bg-[#F3FAF5] px-3 text-xs font-semibold text-[#0F3D2A] hover:border-[#14804A]"
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-[10px] border border-[#D3E8DA] bg-[#F3FAF5] px-3 text-xs font-semibold text-[#0F3D2A] hover:border-[#14804A]"
           >
             <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
-            Back to Dashboard
+            <span className="hidden xs:inline">Back to </span>Dashboard
           </Link>
-          <span className="font-serif text-lg font-semibold">Account &amp; Settings</span>
-          <div className="w-24" />
+          <span className="truncate font-serif text-base sm:text-lg font-semibold">Account &amp; Settings</span>
+          <div className="hidden sm:block sm:w-24" />
         </div>
       </header>
 
@@ -102,7 +102,7 @@ export default function SettingsPage() {
             <p className="text-sm text-[#3F6B55]">
               Sign in or create a free account to save your profile, export your data, and sync books across devices.
             </p>
-            <div className="flex justify-center gap-3">
+            <div className="flex flex-wrap justify-center gap-3">
               <Link
                 href="/login"
                 className="inline-flex min-h-[44px] items-center rounded-[12px] border border-[#D3E8DA] bg-[#FFFFFF] px-5 text-sm font-semibold text-[#0F3D2A]"
@@ -145,7 +145,7 @@ export default function SettingsPage() {
                   Email
                 </label>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
-                  <p className="text-sm text-[#0F3D2A]">{user.email}</p>
+                  <p className="break-all text-sm text-[#0F3D2A]">{user.email}</p>
                   {user.linkedProviders?.includes("google") && (
                     <span className="inline-flex items-center rounded-full border border-[#D3E8DA] bg-[#F3FAF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#0F3D2A]">
                       Google linked

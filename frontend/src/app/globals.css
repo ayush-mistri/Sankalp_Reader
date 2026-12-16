@@ -127,7 +127,7 @@ html {
   color: var(--text);
   font-size: 15px;
   scroll-behavior: auto;
-  scroll-padding-top: 80px;
+  scroll-padding-top: 84px;
 }
 
 body {
@@ -135,7 +135,30 @@ body {
   color: var(--text);
   font-family: var(--font-sans);
   min-height: 100dvh;
+  overflow-wrap: break-word;
   background-image: radial-gradient(ellipse 80% 45% at 50% 0%, rgba(36, 96, 71, 0.16), transparent);
+}
+
+@layer base {
+  img,
+  video {
+    max-inline-size: 100%;
+    block-size: auto;
+  }
+
+  :where(a, code) {
+    overflow-wrap: anywhere;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
 }
 
 :root[data-ui-mode="light"] body {
@@ -240,45 +263,86 @@ select {
 
   .hover-lift {
     transition:
-      translate 220ms cubic-bezier(0.22, 1, 0.36, 1),
-      box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      translate 240ms cubic-bezier(0.22, 1, 0.36, 1),
+      scale 240ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1),
       border-color 180ms ease,
       background-color 180ms ease;
   }
 
   .hover-lift:hover {
-    translate: 0 -3px;
+    translate: 0 -4px;
+    scale: 1.006;
     box-shadow: var(--shadow-hero);
   }
 
+  .hover-lift:active {
+    scale: 0.992;
+  }
+
   .book-spine {
-    transition:
-      translate 240ms cubic-bezier(0.22, 1, 0.36, 1),
-      box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: translate 240ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .book-spine:hover,
   .book-spine:focus-visible {
     translate: 0 -10px;
-    box-shadow: var(--shadow-lift);
+  }
+
+  .photo-zoom {
+    transition:
+      translate 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .photo-zoom:hover {
+    translate: 0 -3px;
   }
 
   .photo-zoom img {
-    transition: scale 450ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: scale 520ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .photo-zoom:hover img {
-    scale: 1.025;
+    scale: 1.04;
   }
 
   @keyframes panelFadeIn {
     from {
       opacity: 0;
-      translate: 0 10px;
+      translate: 0 12px;
+      scale: 0.99;
     }
     to {
       opacity: 1;
       translate: none;
+      scale: 1;
+    }
+  }
+
+  @keyframes heroImageSettle {
+    from {
+      opacity: 0;
+      translate: 0 16px;
+      scale: 0.965;
+    }
+    to {
+      opacity: 1;
+      translate: none;
+      scale: 1;
+    }
+  }
+
+  @keyframes imageGlideIn {
+    from {
+      opacity: 0.35;
+      translate: 0 12px;
+      scale: 1.04;
+    }
+    to {
+      opacity: 1;
+      translate: none;
+      scale: 1;
     }
   }
 
@@ -325,7 +389,31 @@ select {
   }
 
   .panel-enter {
-    animation: panelFadeIn 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation: panelFadeIn 340ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+
+  .hero-image-enter {
+    animation: heroImageSettle 560ms cubic-bezier(0.22, 1, 0.36, 1) 80ms backwards;
+  }
+
+  .card-stagger-1 {
+    animation-delay: 50ms;
+    transition-delay: 50ms;
+  }
+
+  .card-stagger-2 {
+    animation-delay: 120ms;
+    transition-delay: 120ms;
+  }
+
+  .card-stagger-3 {
+    animation-delay: 190ms;
+    transition-delay: 190ms;
+  }
+
+  .card-stagger-4 {
+    animation-delay: 260ms;
+    transition-delay: 260ms;
   }
 
   .dialog-enter {
@@ -346,15 +434,35 @@ select {
 
   .scroll-reveal[data-scroll-reveal="hidden"] {
     opacity: 0;
-    translate: 0 18px;
+    translate: 0 22px;
+    scale: 0.985;
   }
 
   .scroll-reveal[data-scroll-reveal="shown"] {
     opacity: 1;
-    translate: 0 0;
+    translate: none;
+    scale: 1;
     transition:
-      opacity 360ms cubic-bezier(0.22, 1, 0.36, 1),
-      translate 360ms cubic-bezier(0.22, 1, 0.36, 1);
+      opacity 460ms cubic-bezier(0.22, 1, 0.36, 1),
+      translate 460ms cubic-bezier(0.22, 1, 0.36, 1),
+      scale 460ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .scroll-reveal[data-scroll-reveal="shown"] .image-reveal {
+    animation: imageGlideIn 620ms cubic-bezier(0.22, 1, 0.36, 1) 80ms backwards;
   }
 }
+
+/* Native Modal Top-Layer Scroll Containment & Backdrop */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(8, 12, 10, 0.58);
+  backdrop-filter: blur(3px);
+}
+
 

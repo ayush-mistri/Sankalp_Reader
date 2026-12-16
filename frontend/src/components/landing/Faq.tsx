@@ -6,23 +6,27 @@ import { useState } from "react";
 const FAQS = [
   {
     q: "Can anyone else see my books?",
-    a: "No. Files are private to your account and only you can open them. Notes can be shared only as quote cards you choose to create.",
+    a: "No. Your uploaded files stay private to your own library vault and are never shared or used to train AI.",
   },
   {
     q: "Which file types work?",
-    a: "PDF, EPUB and TXT at launch. DOCX, PPTX and MOBI are planned.",
+    a: "PDF, EPUB, and TXT work right now in Slides, Scroll, and crisp PDF Page View.",
   },
   {
     q: "Do you sell books?",
-    a: "No. You bring your own files, and we do not host or share copyrighted books.",
+    a: "No. You bring your own books and documents—we never host, sell, or distribute copyrighted files.",
+  },
+  {
+    q: "When is Study Desk (highlights, sticky bands & flashcards) arriving?",
+    a: "Just Read mode is active today. Study Desk tools—18-ink highlights, margin notes, writable sticky bands, speed stats, and SM-2 flashcards—are launching in Phase 2 using the exact same vault.",
   },
   {
     q: "What happens if I hit my storage limit?",
-    a: "You can still read and take notes on everything you have. To add more files, delete some or upgrade.",
+    a: "You can still open and read every book already in your vault. To upload more files, delete old ones from Trash or upgrade your storage.",
   },
   {
-    q: "Is there an app?",
-    a: "Sankalp Reader installs from your browser on phone and desktop, and cached books open offline.",
+    q: "Does my reading progress follow me?",
+    a: "Yes. Your Silk Ribbon bookmark, page progress, and daily reading goal keep your exact place ready whenever you open Sankalp Reader.",
   },
 ];
 
@@ -30,14 +34,15 @@ export function Faq() {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
 
   return (
-    <section id="faq" className="py-10">
-      <div className="scroll-reveal shadow-classic-card mx-auto w-[82%] max-w-[1600px] rounded-[22px] border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-10 max-[860px]:w-[calc(100%-32px)] max-[860px]:px-5">
-        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--eyebrow)]">
-          FAQ
-        </p>
-        <h2 className="mt-2 font-serif text-[28px] sm:text-[34px] font-semibold tracking-tight text-[var(--text)]">
-          Questions, answered
-        </h2>
+    <section id="faq" className="py-8 sm:py-10">
+      <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-7 lg:px-10">
+        <div className="scroll-reveal shadow-classic-card rounded-[22px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-8 lg:p-10">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--eyebrow)]">
+            FAQ
+          </p>
+          <h2 className="mt-2 font-serif text-[clamp(1.5rem,1.1rem+1.5vw,2.15rem)] font-semibold tracking-tight text-[var(--text)]">
+            Questions, answered
+          </h2>
 
         <div className="mt-6 divide-y divide-[var(--border)] border-t border-b border-[var(--border)]">
           {FAQS.map((item, idx) => {
@@ -68,6 +73,7 @@ export function Faq() {
             );
           })}
         </div>
+      </div>
       </div>
     </section>
   );

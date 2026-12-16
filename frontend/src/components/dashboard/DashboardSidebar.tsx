@@ -7,12 +7,17 @@ import {
   Library,
   LogIn,
   LogOut,
+  X,
 } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { UserAvatar } from "@/components/auth/UserAvatar";
-import { logoutSession } from "@/lib/api";
+import { formatBytes, logoutSession } from "@/lib/api";
 import { useAuthSession } from "@/lib/useAuthSession";
+import { useWorkspacePrefs } from "@/lib/workspaceModeStore";
+import { WorkspaceModeSwitch } from "@/components/dashboard/WorkspaceModeSettings";
+import { SankalpLogo } from "@/components/SankalpLogo";
 import {
+  getGuestUsedStorageBytes,
   getLibrarySnapshot,
   getServerLibrarySnapshot,
   subscribeLibrary,
@@ -26,6 +31,7 @@ interface DashboardSidebarProps {
   activeTab: DashboardTab;
   onSelectTab: (tab: DashboardTab) => void;
   onOpenAuth?: () => void;
+  onOpenCustomSettings?: () => void;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
 }
@@ -39,20 +45,25 @@ export function DashboardSidebar({
   activeTab,
   onSelectTab,
   onOpenAuth,
+  onOpenCustomSettings,
   mobileOpen = false,
   onCloseMobile,
 }: DashboardSidebarProps) {
   const { user } = useAuthSession();
+  const { prefs: workspacePrefs } = useWorkspacePrefs();
+  const isReaderOnly = workspacePrefs.mode === "reader";
   const { books, trash } = useSyncExternalStore(
     subscribeLibrary,
     getLibrarySnapshot,
     getServerLibrarySnapshot
   );
-  const usedBytes =
-    books.reduce((sum, b) => sum + b.sizeBytes, 0) +
-    trash.reduce((sum, b) => sum + b.sizeBytes, 0);
-  const usedMb = Math.round((usedBytes / (1024 * 1024)) * 10) / 10;
-  const usedPct = Math.min(100, Math.max(1, Math.round((usedMb / 100) * 100)));
+  const guestUsedBytes = getGuestUsedStorageBytes(books, trash);
+  const usedBytes = user ? user.usedStorageBytes : guestUsedBytes;
+  const maxBytes = user ? user.maxStorageBytes : 100 * 1024 * 1024;
+  const usedPct =
+    maxBytes > 0 && usedBytes > 0
+      ? Math.min(100, Math.max(2, Math.round((usedBytes / maxBytes) * 100)))
+      : 0;
 
   function handlePick(tab: DashboardTab) {
     onSelectTab(tab);
@@ -60,11 +71,28 @@ export function DashboardSidebar({
   }
 
   const sidebarContent = (
-    <div className="flex h-full flex-col justify-between p-5">
+    <div className="flex h-full flex-col justify-between p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
       <div>
-        <p className="px-3 pb-2.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--sidebar-muted)]">
-          Study Desk
-        </p>
+        <div className="mb-3 flex items-center justify-between gap-2 border-b border-[var(--sidebar-border)] pb-3">
+          <Link href="/" onClick={onCloseMobile} className="inline-flex min-w-0 items-center">
+            <SankalpLogo compact size={38} />
+          </Link>
+          {onCloseMobile && (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="Close navigation"
+              className="md:hidden inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-[var(--sidebar-border)] bg-[var(--sidebar-surface)] text-[var(--sidebar-text)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+        <div className="pb-2">
+          <p className="px-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--sidebar-muted)]">
+            {isReaderOnly ? "Reading Desk" : "Study Desk"}
+          </p>
+        </div>
 
         <nav aria-label="Dashboard navigation" className="space-y-1.5">
           {NAV_ITEMS.map((item) => {
@@ -103,13 +131,28 @@ export function DashboardSidebar({
       </div>
 
       <div className="mt-6 space-y-3 border-t border-[var(--sidebar-border)] pt-5">
+        <div className="sm:hidden rounded-[12px] border border-[var(--sidebar-border)] bg-[var(--sidebar-surface)] p-3">
+          <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--sidebar-muted)]">
+            Workspace Mode
+          </p>
+          <WorkspaceModeSwitch
+            fullWidth
+            onOpenCustomSettings={() => {
+              onCloseMobile?.();
+              onOpenCustomSettings?.();
+            }}
+          />
+        </div>
+
         <div className="rounded-[12px] border border-[var(--sidebar-border)] bg-[var(--sidebar-surface)] p-3.5">
           <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-[11px] text-[var(--sidebar-muted)]">
             <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--sidebar-text)]">
               <BarChart3 className="h-3.5 w-3.5 shrink-0 text-[var(--sidebar-accent)]" />
               Vault Storage
             </span>
-            <span className="font-mono tabular-nums whitespace-nowrap">{usedMb} / 100 MB</span>
+            <span className="font-mono tabular-nums whitespace-nowrap">
+              {formatBytes(usedBytes)} / {formatBytes(maxBytes)}
+            </span>
           </div>
           <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--sidebar-border)]">
             <div
@@ -174,24 +217,24 @@ export function DashboardSidebar({
   return (
     <>
       {/* Desktop: independent sidebar panel separated cleanly with gap */}
-      <aside className="shadow-classic-card hidden md:block h-full w-64 shrink-0 overflow-y-auto overscroll-contain rounded-[14px] border border-[var(--sidebar-border)] bg-[var(--sidebar-bg)] text-[var(--sidebar-text)]">
+      <aside className="shadow-classic-card hidden md:block h-full w-56 lg:w-64 shrink-0 overflow-y-auto overscroll-contain rounded-[14px] border border-[var(--sidebar-border)] bg-[var(--sidebar-bg)] text-[var(--sidebar-text)]">
         {sidebarContent}
       </aside>
 
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 top-20 z-30 flex p-2 md:hidden"
+          className="fixed inset-0 z-50 flex p-2 pt-[max(0.5rem,env(safe-area-inset-top))] md:hidden"
           role="dialog"
           aria-modal="true"
           aria-label="Workspace navigation"
         >
           <div
-            className="fixed inset-0 top-20 cursor-pointer bg-black/60"
+            className="fixed inset-0 cursor-pointer bg-black/60 backdrop-blur-[2px]"
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <aside className="shadow-classic-hero relative z-10 h-full w-72 max-w-[82vw] overflow-y-auto overscroll-contain rounded-[14px] border border-[var(--sidebar-border)] bg-[var(--sidebar-bg)] text-[var(--sidebar-text)]">
+          <aside className="shadow-classic-hero relative z-10 h-full w-72 max-w-[85vw] overflow-y-auto overscroll-contain rounded-[14px] border border-[var(--sidebar-border)] bg-[var(--sidebar-bg)] text-[var(--sidebar-text)]">
             {sidebarContent}
           </aside>
         </div>

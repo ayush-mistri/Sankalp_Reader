@@ -35,9 +35,13 @@ import {
   updateBookMetadata,
   type StoredLibraryBook,
 } from "@/lib/localBookStore";
+import { useWorkspacePrefs } from "@/lib/workspaceModeStore";
 
 export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: string) => void }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const { prefs: workspacePrefs } = useWorkspacePrefs();
+  const showCollections = workspacePrefs.features.collectionsTags;
+  const showHighlights = workspacePrefs.features.highlightsNotes;
   const { books, trash } = useSyncExternalStore(
     subscribeLibrary,
     getLibrarySnapshot,
@@ -82,7 +86,7 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
     const q = searchQuery.trim().toLowerCase();
     return books
       .filter((b) => {
-        if (collectionFilter !== "All" && b.collection !== collectionFilter) return false;
+        if (showCollections && collectionFilter !== "All" && b.collection !== collectionFilter) return false;
         if (formatFilter !== "all" && b.format !== formatFilter) return false;
         if (statusFilter === "favourites" && !b.favourite) return false;
         if (
@@ -105,7 +109,7 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
         if (sortBy === "size") return b.sizeBytes - a.sizeBytes;
         return new Date(b.createdAtUtc).getTime() - new Date(a.createdAtUtc).getTime();
       });
-  }, [books, searchQuery, statusFilter, formatFilter, collectionFilter, sortBy]);
+  }, [books, searchQuery, statusFilter, formatFilter, collectionFilter, showCollections, sortBy]);
 
   async function handleFileProcess(file: File, allowDuplicate = false) {
     setUploadError(null);
@@ -274,8 +278,8 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
       </div>
 
       {/* Featured Study Shelf Summary */}
-      <div className="shadow-classic-card flex items-center gap-4 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-4">
-        <div className="shadow-classic-photo hidden h-16 w-24 shrink-0 overflow-hidden rounded-[8px] border border-[var(--border)] sm:block">
+      <div className="panel-enter hover-lift shadow-classic-card flex items-center gap-3 sm:gap-4 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-3.5 sm:p-4">
+        <div className="photo-zoom shadow-classic-photo h-12 w-16 sm:h-16 sm:w-24 shrink-0 overflow-hidden rounded-[8px] border border-[var(--border)]">
           <img
             src="/images/classic-shelf.jpg"
             alt="Curated cloth-bound books on dark oak bookshelf"
@@ -284,13 +288,15 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
         </div>
         <div className="min-w-0">
           <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
-            Collection Summary
+            {showCollections ? "Collection Summary" : "Library Summary"}
           </p>
-          <p className="mt-0.5 font-serif text-base font-semibold text-[var(--text)]">
+          <p className="mt-0.5 font-serif text-[15px] sm:text-base font-semibold text-[var(--text)]">
             {books.length} active titles · {books.filter((b) => b.favourite).length} favourites
           </p>
           <p className="text-xs text-[var(--muted)]">
-            Sorted cleanly across {collections.length - 1} topic shelves.
+            {showCollections
+              ? `Sorted cleanly across ${collections.length - 1} topic shelves.`
+              : "Organized across 3D shelf and grid views."}
           </p>
         </div>
       </div>
@@ -458,7 +464,9 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
                 <div>
                   <p className="font-serif text-base font-semibold text-[var(--text)]">{book.title}</p>
                   <p className="text-xs text-[var(--muted)]">
-                    {book.author} · {formatBytes(book.sizeBytes)} · Deleted {book.deletedAt}
+                    {book.author} ·{" "}
+                    {book.id.startsWith("demo-") ? "Sample book" : formatBytes(book.sizeBytes)} ·
+                    Deleted {book.deletedAt}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -487,7 +495,7 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
         <>
           {/* Search + Sort + View Switcher */}
           <div className="shadow-classic-card flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-3.5">
-            <div className="relative flex-1 min-w-[220px]">
+            <div className="relative w-full sm:flex-1 sm:min-w-[220px]">
               <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
               <input
                 type="text"
@@ -538,13 +546,13 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
           {/* Status + File Format Filters + Collections */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-1 sm:gap-1.5">
                 {(["all", "reading", "finished", "unread", "favourites"] as const).map((f) => (
                   <button
                     key={f}
                     type="button"
                     onClick={() => setStatusFilter(f)}
-                    className={`min-h-[36px] rounded-full border px-3.5 text-xs font-semibold capitalize ${
+                    className={`min-h-[32px] sm:min-h-[36px] rounded-full border px-2.5 sm:px-3.5 text-[11px] sm:text-xs font-semibold capitalize ${
                       statusFilter === f
                         ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
                         : "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
@@ -558,7 +566,7 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
               <div
                 role="group"
                 aria-label="Filter by format"
-                className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] p-1"
+                className="flex flex-wrap items-center gap-1 rounded-[14px] sm:rounded-full border border-[var(--border)] bg-[var(--surface)] p-1"
               >
                 {(
                   [
@@ -585,23 +593,25 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="font-medium text-[var(--muted)]">Collection:</span>
-              {collections.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setCollectionFilter(c)}
-                  className={`min-h-[32px] rounded-[8px] border px-3 font-medium ${
-                    collectionFilter === c
-                      ? "border-[var(--accent)] bg-[var(--surface-2)] text-[var(--accent)]"
-                      : "border-transparent text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
-                  }`}
-                >
-                  {c}
-                </button>
-              ))}
-            </div>
+            {showCollections && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="font-medium text-[var(--muted)]">Collection:</span>
+                {collections.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setCollectionFilter(c)}
+                    className={`min-h-[32px] rounded-[8px] border px-3 font-medium ${
+                      collectionFilter === c
+                        ? "border-[var(--accent)] bg-[var(--surface-2)] text-[var(--accent)]"
+                        : "border-transparent text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
+                    }`}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {view === "shelf" ? (
@@ -611,13 +621,14 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
               isGuest={false}
               onDelete={handleSoftDelete}
               onOpenBook={onOpenBook}
+              onToggleFavourite={handleToggleFavourite}
             />
           ) : (
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
               {filteredBooks.map((book) => (
                 <article
                   key={book.id}
-                  className="hover-lift shadow-classic-card flex flex-col justify-between gap-2.5 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-2.5 sm:p-3"
+                  className="hover-lift shadow-classic-card flex flex-col justify-between gap-2 rounded-[12px] sm:rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-2 sm:p-3"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center justify-between gap-1.5">
@@ -669,10 +680,12 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
                       {book.title}
                     </Link>
                     <p className="mt-0.5 truncate text-[11px] text-[var(--muted)]">
-                      {book.author} · {formatBytes(book.sizeBytes)}
+                      {book.author} ·{" "}
+                      {book.id.startsWith("demo-") ? "Sample book" : formatBytes(book.sizeBytes)}
                     </p>
                     <p className="mt-0.5 truncate text-[10px] text-[var(--muted)]">
-                      {book.progressPercent ?? 0}% · {book.highlightsCount} notes
+                      {book.progressPercent ?? 0}%
+                      {showHighlights ? ` · ${book.highlightsCount} notes` : ""}
                     </p>
                   </div>
 
@@ -729,8 +742,8 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
 
       {/* Undo Delete Toast */}
       {undoBook && (
-        <div className="shadow-classic-hero fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-xs text-[var(--text)]">
-          <span>Moved &ldquo;{undoBook.title}&rdquo; to Trash.</span>
+        <div className="shadow-classic-hero fixed bottom-4 left-4 right-4 sm:left-auto sm:bottom-5 sm:right-5 sm:max-w-sm z-50 flex items-center justify-between gap-3 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-xs text-[var(--text)]">
+          <span className="min-w-0 truncate">Moved &ldquo;{undoBook.title}&rdquo; to Trash.</span>
           <button
             type="button"
             onClick={handleUndoDelete}

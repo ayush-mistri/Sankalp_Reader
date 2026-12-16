@@ -46,16 +46,16 @@ export default function BillingPage() {
   return (
     <div className="min-h-screen bg-[#FFFFFF] text-[#0F3D2A]">
       <header className="sticky top-0 z-40 h-16 border-b border-[#D3E8DA] bg-[#FFFFFF]/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-full w-[80%] max-w-[1680px] items-center justify-between max-[860px]:w-full max-[860px]:px-5">
+        <div className="mx-auto flex h-full w-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-7 lg:px-10">
           <Link
             href="/dashboard"
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-[10px] border border-[#D3E8DA] bg-[#F3FAF5] px-3 text-xs font-semibold text-[#0F3D2A] hover:border-[#14804A]"
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-[10px] border border-[#D3E8DA] bg-[#F3FAF5] px-3 text-xs font-semibold text-[#0F3D2A] hover:border-[#14804A]"
           >
             <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
             Back
           </Link>
-          <span className="font-serif text-lg font-semibold">Plans &amp; Billing</span>
-          <div className="w-16" />
+          <span className="truncate font-serif text-base sm:text-lg font-semibold">Plans &amp; Billing</span>
+          <div className="hidden sm:block sm:w-16" />
         </div>
       </header>
 
@@ -64,8 +64,8 @@ export default function BillingPage() {
           <div>
             <h1 className="font-serif text-2xl font-semibold">Plans &amp; Pricing</h1>
             <p className="text-xs text-[#3F6B55]">
-              Start at $0 (₹0) for 7 days, then choose $2.49 (₹199)/month or $11.99 (₹999) for 6
-              months.
+              Free forever at ₹0 ($0) for 100 MB, or upgrade to ₹99 ($1.29)/month or ₹499 ($5.99)
+              for 6 months.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -122,20 +122,20 @@ export default function BillingPage() {
           </p>
         )}
 
-        <div className="grid gap-5 md:grid-cols-3">
-          {/* Card 1: Free Trial */}
+        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+          {/* Card 1: Free Forever */}
           <div className="flex flex-col justify-between rounded-[22px] border border-[#D3E8DA] bg-[#F3FAF5] p-6">
             <div>
-              <p className="font-serif text-xl font-semibold">Free Trial</p>
+              <p className="font-serif text-xl font-semibold">Free Forever</p>
               <p className="mt-2 font-serif text-3xl font-bold">
-                $0 <span className="text-sm font-normal text-[#3F6B55]">(₹0) / 7 days</span>
+                ₹0 <span className="text-sm font-normal text-[#3F6B55]">($0) / forever</span>
               </p>
               <ul className="mt-5 space-y-2 text-sm text-[#3F6B55]">
                 {[
-                  "7-day free desk access",
-                  "100 MB private cloud storage",
-                  "3 flashcard decks",
-                  "PDF, EPUB, TXT reader",
+                  "Free forever — no credit card required",
+                  "100 MB private cloud storage (files up to 25 MB)",
+                  "3D oak bookcase, Silk Ribbon & reading modes",
+                  "Search, Dictionary, Read Aloud & Goals",
                 ].map((item) => (
                   <li key={item} className="flex items-center gap-2">
                     <Check className="h-4 w-4 text-[#14804A]" />
@@ -148,7 +148,7 @@ export default function BillingPage() {
               href="/dashboard"
               className="mt-6 inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#D3E8DA] bg-[#FFFFFF] px-5 text-sm font-semibold text-[#0F3D2A] hover:border-[#14804A]"
             >
-              Current Free Trial
+              Open Reading Desk
             </Link>
           </div>
 
@@ -157,16 +157,16 @@ export default function BillingPage() {
             <div>
               <p className="font-serif text-xl font-semibold">Monthly</p>
               <p className="mt-2 font-serif text-3xl font-bold tabular-nums">
-                ${monthlyUsd}{" "}
+                ₹{monthlyInr}{" "}
                 <span className="text-sm font-normal text-[#3F6B55]">
-                  (₹{monthlyInr}) / month
+                  (${monthlyUsd}) / month
                 </span>
               </p>
               <ul className="mt-5 space-y-2 text-sm text-[#3F6B55]">
                 {[
-                  "5 GB private book storage",
-                  "Unlimited flashcard decks",
-                  "Kindle & Readwise import",
+                  "5 GB private book storage (files up to 50 MB)",
+                  "Google & Email multi-device vault sync",
+                  "18-ink notes & flashcards (Study Desk · Soon)",
                   "Personal 1-user license · UPI or card",
                 ].map((item) => (
                   <li key={item} className="flex items-center gap-2">
@@ -181,33 +181,33 @@ export default function BillingPage() {
               onClick={() => handleStartPayment("monthly")}
               className="mt-6 inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-[12px] bg-[#14804A] px-5 text-sm font-semibold text-[#FFFFFF] hover:bg-[#0F6B40]"
             >
-              {user ? `Choose Monthly · $${monthlyUsd} (₹${monthlyInr})` : "Sign in to Pay Monthly"}
+              {user ? `Choose Monthly · ₹${monthlyInr} ($${monthlyUsd})` : "Sign in to Pay Monthly"}
             </button>
           </div>
 
           {/* Card 3: 6 Months */}
           <div
-            className="flex flex-col justify-between rounded-[22px] p-6 text-[#FFFFFF] shadow-[0_14px_32px_rgba(11,74,46,0.22)]"
+            className="md:col-span-2 lg:col-span-1 flex flex-col justify-between rounded-[22px] p-6 text-[#FFFFFF] shadow-[0_14px_32px_rgba(11,74,46,0.22)]"
             style={{ background: "linear-gradient(135deg, #0B4A2E 0%, #14804A 100%)" }}
           >
             <div>
               <div className="flex items-center justify-between gap-2">
                 <p className="font-serif text-xl font-semibold">6 Months</p>
                 <span className="rounded-full bg-[#FFFFFF]/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#B4EFD0]">
-                  Save $2.95 (₹195)
+                  Save ₹95 ($1.75)
                 </span>
               </div>
               <p className="mt-2 font-serif text-3xl font-bold tabular-nums">
-                ${sixMonthUsd}{" "}
+                ₹{sixMonthInr}{" "}
                 <span className="text-sm font-normal text-[#CFEBDA]">
-                  (₹{sixMonthInr}) / 6 months
+                  (${sixMonthUsd}) / 6 months
                 </span>
               </p>
               <ul className="mt-5 space-y-2 text-sm">
                 {[
-                  "5 GB private book storage",
-                  "Unlimited decks & daily email",
-                  "Anki, Obsidian, Notion & PDF export",
+                  "5 GB private book storage (files up to 50 MB)",
+                  "Google & Email multi-device vault sync",
+                  "Anki, Obsidian, Notion & Kindle (Study Desk · Soon)",
                   "Verified single-owner checkout",
                 ].map((item) => (
                   <li key={item} className="flex items-center gap-2">
@@ -222,7 +222,7 @@ export default function BillingPage() {
               onClick={() => handleStartPayment("six_month")}
               className="mt-6 inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-[12px] bg-[#FFFFFF] px-5 text-sm font-semibold text-[#0F3D2A] hover:bg-[#F3FAF5]"
             >
-              {user ? `Get 6 Months · $${sixMonthUsd} (₹${sixMonthInr})` : "Sign in for 6-Month Pass"}
+              {user ? `Get 6 Months · ₹${sixMonthInr} ($${sixMonthUsd})` : "Sign in for 6-Month Pass"}
             </button>
           </div>
         </div>

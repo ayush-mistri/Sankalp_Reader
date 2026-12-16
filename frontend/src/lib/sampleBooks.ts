@@ -73,12 +73,12 @@ export const SAMPLE_BOOKS: Record<string, SampleBookContent> = {
 export function getSampleBook(id: string): SampleBookContent {
   return (
     SAMPLE_BOOKS[id] ?? {
-      title: "Your Study Desk Document",
+      title: "Sample Desk Book",
       author: "Sankalp Reader",
       paragraphs: [
-        "Welcome to the Sankalp Reader Study Desk. Select any sentence in this passage to test the four ink highlights—Idea, Quote, Doubt, and To-do—or turn a passage into a flashcard.",
-        "Tap the bookmark ribbon in the top-right corner to mark your place, or tap the page background to enter distraction-free focus mode.",
-        "Use the sliders in the top bar to switch between Paper, Sepia, and Night themes, or enable Dyslexia mode with Atkinson Hyperlegible.",
+        "Welcome to Sankalp Reader. Enjoy distraction-free reading with Slide, continuous Scroll, and crisp PDF Page View tailored to desktop and mobile screens.",
+        "Use the Silk Ribbon at the top-right to mark your spot, jump cleanly with the Table of Contents or search matches, and switch between Paper, Sepia, and Night themes anytime.",
+        "Adjust typography and spacing from the reader bar, look up unfamiliar words with Define, or listen hands-free with Read Aloud.",
       ],
       highlights: [],
     }

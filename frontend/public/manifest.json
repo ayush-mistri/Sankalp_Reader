@@ -1,7 +1,7 @@
 {
   "name": "Sankalp Reader",
   "short_name": "Sankalp",
-  "description": "Turn everything you read into notes you actually remember.",
+  "description": "Your quiet 3D oak bookcase and private reading desk for PDF, EPUB, and TXT books.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#fafaf9",

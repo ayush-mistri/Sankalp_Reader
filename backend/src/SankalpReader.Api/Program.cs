@@ -50,6 +50,7 @@ try
 
     // Strongly-typed configuration options
     builder.Services.Configure<PlanLimitsOptions>(builder.Configuration.GetSection(PlanLimitsOptions.SectionName));
+    builder.Services.Configure<AdminOptions>(builder.Configuration.GetSection(AdminOptions.SectionName));
     builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
     builder.Services.Configure<R2Options>(builder.Configuration.GetSection(R2Options.SectionName));
     builder.Services.Configure<ResendOptions>(builder.Configuration.GetSection(ResendOptions.SectionName));

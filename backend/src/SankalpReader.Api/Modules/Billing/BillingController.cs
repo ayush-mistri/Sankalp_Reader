@@ -164,8 +164,8 @@ public sealed class BillingController : ControllerBase
             : request.CouponCode.Trim().ToUpperInvariant();
         var discountApplied = normalizedCoupon == "STUDENT20";
 
-        var baseInr = normalizedPlan == "monthly" ? 199 : 999;
-        var baseUsdCents = normalizedPlan == "monthly" ? 249 : 1199;
+        var baseInr = normalizedPlan == "monthly" ? 99 : 499;
+        var baseUsdCents = normalizedPlan == "monthly" ? 129 : 599;
         var finalInr = discountApplied ? (int)Math.Round(baseInr * 0.8) : baseInr;
         var finalUsdCents = discountApplied ? (int)Math.Round(baseUsdCents * 0.8) : baseUsdCents;
 

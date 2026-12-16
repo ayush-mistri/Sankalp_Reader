@@ -56,7 +56,7 @@ export function UiModeToggle() {
       onClick={toggleMode}
       aria-label={isLight ? "Switch to dark theme" : "Switch to light theme"}
       title={isLight ? "Switch to dark theme" : "Switch to light theme"}
-      className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-3.5 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)]"
+      className="inline-flex h-10 w-10 sm:w-auto items-center justify-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface-2)] p-0 sm:px-3.5 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)]"
     >
       {isLight ? (
         <>

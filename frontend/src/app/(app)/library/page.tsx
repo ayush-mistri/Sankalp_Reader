@@ -33,7 +33,7 @@ const DEMO_BOOKS: LibraryBook[] = [
     format: "pdf",
     originalFileName: "smart-notes.pdf",
     sizeBytes: 3_420_000,
-    createdAtUtc: new Date().toISOString(),
+    createdAtUtc: "2026-11-28T10:00:00Z",
     status: "reading",
     progressPercent: 64,
   },
@@ -44,7 +44,7 @@ const DEMO_BOOKS: LibraryBook[] = [
     format: "epub",
     originalFileName: "meditations.epub",
     sizeBytes: 1_180_000,
-    createdAtUtc: new Date().toISOString(),
+    createdAtUtc: "2026-11-24T10:00:00Z",
     status: "reading",
     progressPercent: 32,
   },
@@ -55,7 +55,7 @@ const DEMO_BOOKS: LibraryBook[] = [
     format: "pdf",
     originalFileName: "hamming.pdf",
     sizeBytes: 4_850_000,
-    createdAtUtc: new Date().toISOString(),
+    createdAtUtc: "2026-11-15T10:00:00Z",
     status: "unread",
     progressPercent: 0,
   },
@@ -66,7 +66,7 @@ const DEMO_BOOKS: LibraryBook[] = [
     format: "txt",
     originalFileName: "seneca-letters.txt",
     sizeBytes: 420_500,
-    createdAtUtc: new Date().toISOString(),
+    createdAtUtc: "2026-11-05T10:00:00Z",
     status: "finished",
     progressPercent: 100,
   },
@@ -77,7 +77,7 @@ const DEMO_BOOKS: LibraryBook[] = [
     format: "pdf",
     originalFileName: "thinking-in-systems.pdf",
     sizeBytes: 2_910_000,
-    createdAtUtc: new Date().toISOString(),
+    createdAtUtc: "2026-11-20T10:00:00Z",
     status: "reading",
     progressPercent: 48,
   },
@@ -355,10 +355,10 @@ export default function LibraryPage() {
           <div className="flex flex-col gap-3 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:flex-row sm:items-center sm:justify-between shadow-[var(--shadow-paper)]">
             <div>
               <p className="font-serif text-base font-semibold text-[var(--text)]">
-                Explore the Study Desk freely
+                Explore the Reading Desk freely
               </p>
               <p className="text-xs text-[var(--muted)]">
-                Tap any book spine to try the reader, highlights, and margin notes. Sign in only when you upload your own files.
+                Tap any book spine to preview its cover and open the reader with Silk Ribbon auto-resume. Sign in only when you want to sync uploaded files.
               </p>
             </div>
             <Link
@@ -462,7 +462,7 @@ export default function LibraryPage() {
           <div
             role="group"
             aria-label="Filter by format"
-            className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] p-1"
+            className="flex flex-wrap items-center gap-1 rounded-[14px] sm:rounded-full border border-[var(--border)] bg-[var(--surface)] p-1"
           >
             {(
               [
@@ -568,9 +568,9 @@ export default function LibraryPage() {
       {undoItem && (
         <div
           role="status"
-          className="fixed bottom-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-xs shadow-[var(--shadow-lift)]"
+          className="fixed bottom-4 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 items-center justify-between gap-3 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-xs shadow-[var(--shadow-lift)]"
         >
-          <span>Moved &ldquo;{undoItem.title}&rdquo; to trash.</span>
+          <span className="min-w-0 truncate">Moved &ldquo;{undoItem.title}&rdquo; to trash.</span>
           <button
             type="button"
             onClick={() => setUndoItem(null)}

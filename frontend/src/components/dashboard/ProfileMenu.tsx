@@ -21,11 +21,17 @@ interface ProfileMenuProps {
   onSelectSection?: (section: ProfileSection) => void;
 }
 
-const MENU_ITEMS: { id: ProfileSection; label: string; href: string; icon: typeof Settings }[] = [
+const MENU_ITEMS: {
+  id: ProfileSection;
+  label: string;
+  href: string;
+  icon: typeof Settings;
+  adminOnly?: boolean;
+}[] = [
   { id: "settings", label: "Settings & Preferences", href: "/settings", icon: Settings },
   { id: "billing", label: "Billing & Plan", href: "/billing", icon: CreditCard },
-  { id: "help", label: "Help & Legal", href: "/settings", icon: HelpCircle },
-  { id: "admin", label: "Admin Overview", href: "/settings", icon: Shield },
+  { id: "help", label: "Help & Legal", href: "/dashboard?section=help", icon: HelpCircle },
+  { id: "admin", label: "Admin Overview", href: "/dashboard?section=admin", icon: Shield, adminOnly: true },
 ];
 
 export function ProfileMenu({ activeSection = null, onSelectSection }: ProfileMenuProps) {
@@ -70,14 +76,14 @@ export function ProfileMenu({ activeSection = null, onSelectSection }: ProfileMe
           avatarUrl={user?.avatarUrl}
           size={28}
         />
-        <span className="max-w-[120px] truncate">{displayName}</span>
-        <ChevronDown className="h-3.5 w-3.5 text-[var(--muted)]" />
+        <span className="max-w-[72px] sm:max-w-[120px] truncate">{displayName}</span>
+        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
       </button>
 
       {open && (
         <div
           role="menu"
-          className="dialog-enter shadow-classic-card absolute right-0 z-50 mt-2 w-60 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-1.5"
+          className="dialog-enter shadow-classic-card absolute right-0 z-50 mt-2 w-60 max-w-[calc(100vw-1.5rem)] max-h-[min(75dvh,28rem)] overflow-y-auto rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-1.5"
         >
           {user && (
             <div className="mb-1.5 flex items-center gap-2.5 border-b border-[var(--border)] px-3 py-2.5">
@@ -96,7 +102,7 @@ export function ProfileMenu({ activeSection = null, onSelectSection }: ProfileMe
             </div>
           )}
 
-          {MENU_ITEMS.map((item) => {
+          {MENU_ITEMS.filter((item) => !item.adminOnly || Boolean(user?.isAdmin)).map((item) => {
             const Icon = item.icon;
             const active = activeSection === item.id;
             if (onSelectSection) {

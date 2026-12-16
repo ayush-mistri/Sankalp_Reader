@@ -1,10 +1,17 @@
 "use client";
 
 import { Check, Gift, Lock, ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { AuthDialog } from "@/components/auth/AuthDialog";
 import { BillingCheckoutDialog } from "@/components/billing/BillingCheckoutDialog";
+import { formatBytes } from "@/lib/api";
 import { getPlanDisplayPrice } from "@/lib/billingPlans";
+import {
+  getGuestUsedStorageBytes,
+  getLibrarySnapshot,
+  getServerLibrarySnapshot,
+  subscribeLibrary,
+} from "@/lib/localBookStore";
 import { useAuthSession } from "@/lib/useAuthSession";
 import type { BillingPlanId } from "@/lib/types";
 
@@ -20,6 +27,14 @@ export function BillingContentInline({
   onOpenAuth,
 }: BillingContentInlineProps) {
   const { user, sessionNotice } = useAuthSession();
+  const libSnap = useSyncExternalStore(
+    subscribeLibrary,
+    getLibrarySnapshot,
+    getServerLibrarySnapshot
+  );
+  const guestUsedBytes = getGuestUsedStorageBytes(libSnap.books, libSnap.trash);
+  const usedBytes = user ? user.usedStorageBytes : guestUsedBytes;
+  const maxBytes = user ? user.maxStorageBytes : 100 * 1024 * 1024;
   const [coupon, setCoupon] = useState("");
   const [discountApplied, setDiscountApplied] = useState(false);
   const [copiedRef, setCopiedRef] = useState(false);
@@ -47,29 +62,29 @@ export function BillingContentInline({
   }
 
   return (
-    <main className="w-full space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border)] pb-5">
+    <main className="w-full space-y-4 sm:space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3 sm:gap-4 border-b border-[var(--border)] pb-4 sm:pb-5">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
             Subscription
           </p>
-          <h1 className="mt-1 font-serif text-[28px] sm:text-[34px] font-semibold leading-tight text-[var(--text)]">
+          <h1 className="mt-1 font-serif text-[24px] sm:text-[32px] lg:text-[34px] font-semibold leading-tight text-[var(--text)]">
             Billing &amp; Plan
           </h1>
-          <p className="mt-1 text-[14px] text-[var(--muted)]">
-            Try at $0 (₹0) for 7 days, then choose $2.49 (₹199)/month or $11.99 (₹999) for 6
-            months.
+          <p className="mt-1 text-[13px] sm:text-[14px] text-[var(--muted)]">
+            Free forever at ₹0 ($0) for 100 MB. Upgrade to ₹99 ($1.29)/month or save with ₹499
+            ($5.99) for 6 months.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full sm:w-auto flex-wrap items-center gap-2">
           <input
             type="text"
             value={coupon}
             onChange={(e) => setCoupon(e.target.value)}
             placeholder="Student code (STUDENT20)"
             aria-label="Student discount code"
-            className="min-h-[40px] w-48 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-3 text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+            className="min-h-[40px] flex-1 min-w-[160px] sm:flex-none sm:w-48 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-3 text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
           />
           <button
             type="button"
@@ -129,26 +144,26 @@ export function BillingContentInline({
         </p>
       )}
 
-      {/* Three Plan Cards: Free Trial, Monthly, 6 Months */}
-      <div className="grid gap-6 xl:grid-cols-3 items-stretch">
-        {/* Card 1: Free Trial */}
-        <div className="shadow-classic-card hover-lift flex flex-col justify-between rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-7">
+      {/* Three Plan Cards: Free Forever, Monthly, 6 Months */}
+      <div className="grid gap-4 sm:gap-6 md:grid-cols-2 xl:grid-cols-3 items-stretch">
+        {/* Card 1: Free Forever */}
+        <div className="shadow-classic-card hover-lift flex flex-col justify-between rounded-[18px] sm:rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-7">
           <div>
             <span className="inline-flex rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--accent)]">
               Current Plan
             </span>
-            <h2 className="mt-3 font-serif text-2xl font-semibold text-[var(--text)]">
-              Free Trial (7 Days)
+            <h2 className="mt-2.5 sm:mt-3 font-serif text-xl sm:text-2xl font-semibold text-[var(--text)]">
+              Free Forever
             </h2>
-            <p className="mt-2 font-serif text-3xl font-bold text-[var(--text)]">
-              $0 <span className="text-sm font-normal text-[var(--muted)]">(₹0) / 7 days</span>
+            <p className="mt-1.5 sm:mt-2 font-serif text-2xl sm:text-3xl font-bold text-[var(--text)]">
+              ₹0 <span className="text-sm font-normal text-[var(--muted)]">($0) / forever</span>
             </p>
             <ul className="mt-5 space-y-2.5 text-sm text-[var(--muted)]">
               {[
-                "7-day free access to the reading & revision desk",
+                "Free forever — no credit card required",
                 "100 MB private cloud storage (files up to 25 MB)",
-                "Up to 3 active SM-2 flashcard decks",
-                "PDF, EPUB, TXT study reader & 4 ink highlights",
+                "3D oak bookcase, Silk Ribbon & reading modes",
+                "Search, Contents, Dictionary, Read Aloud & Goals",
               ].map((item) => (
                 <li key={item} className="flex items-start gap-2.5">
                   <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
@@ -159,21 +174,21 @@ export function BillingContentInline({
           </div>
 
           <div className="mt-6 rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3 text-xs text-[var(--muted)]">
-            7-day free trial active · 42 MB of 100 MB used
+            Free vault active · {formatBytes(usedBytes)} of {formatBytes(maxBytes)} used
           </div>
         </div>
 
         {/* Card 2: Monthly */}
-        <div className="shadow-classic-card hover-lift flex flex-col justify-between rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-7">
+        <div className="shadow-classic-card hover-lift flex flex-col justify-between rounded-[18px] sm:rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-7">
           <div>
             <span className="inline-flex rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text)]">
               Flexible Monthly
             </span>
-            <h2 className="mt-3 font-serif text-2xl font-semibold text-[var(--text)]">Monthly</h2>
-            <p className="mt-2 font-serif text-3xl font-bold tabular-nums text-[var(--text)]">
-              ${monthlyUsd}{" "}
+            <h2 className="mt-2.5 sm:mt-3 font-serif text-xl sm:text-2xl font-semibold text-[var(--text)]">Monthly</h2>
+            <p className="mt-1.5 sm:mt-2 font-serif text-2xl sm:text-3xl font-bold tabular-nums text-[var(--text)]">
+              ₹{monthlyInr}{" "}
               <span className="text-sm font-normal text-[var(--muted)]">
-                (₹{monthlyInr}) / month
+                (${monthlyUsd}) / month
               </span>
             </p>
             {discountApplied && (
@@ -184,9 +199,9 @@ export function BillingContentInline({
             <ul className="mt-5 space-y-2.5 text-sm text-[var(--muted)]">
               {[
                 "5 GB private book storage (files up to 50 MB)",
-                "Unlimited flashcard decks & daily revision email",
-                "Kindle & Readwise import + offline reading mode",
-                "Personal single-user license · Pay via UPI or card",
+                "Everything in Just Read unlocked at scale",
+                "Google & Email multi-device vault sync",
+                "18-ink notes, sticky bands & flashcards (Study Desk · Soon)",
               ].map((item) => (
                 <li key={item} className="flex items-start gap-2.5">
                   <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
@@ -201,45 +216,45 @@ export function BillingContentInline({
             onClick={() => handleStartPayment("monthly")}
             className="mt-6 inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-[12px] border border-[var(--accent)] bg-[var(--surface-2)] px-6 text-sm font-semibold text-[var(--text)] hover:bg-[var(--accent)] hover:text-[var(--accent-fg)]"
           >
-            {user ? `Choose Monthly · $${monthlyUsd} (₹${monthlyInr})` : "Sign in to Pay Monthly"}
+            {user ? `Choose Monthly · ₹${monthlyInr} ($${monthlyUsd})` : "Sign in to Pay Monthly"}
           </button>
         </div>
 
         {/* Card 3: 6 Months Pass */}
         <div
-          className="shadow-classic-hero hover-lift flex flex-col justify-between rounded-[20px] border border-[#D4A359]/45 p-6 sm:p-7 text-[#F2EFE9]"
+          className="shadow-classic-hero hover-lift md:col-span-2 xl:col-span-1 flex flex-col justify-between rounded-[18px] sm:rounded-[20px] border border-[#D4A359]/45 p-4 sm:p-7 text-[#F2EFE9]"
           style={{
             background:
               "linear-gradient(135deg, var(--featured-grad-from) 0%, var(--featured-grad-to) 100%)",
           }}
         >
           <div>
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex rounded-full border border-[#D4A359]/40 bg-[#101512]/50 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#D4A359]">
                 Best Value
               </span>
               <span className="rounded-full bg-[#D4A359]/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#D4A359]">
-                Save $2.95 (₹195)
+                Save ₹95 ($1.75)
               </span>
             </div>
-            <h2 className="mt-3 font-serif text-2xl font-semibold text-[#F2EFE9]">6 Months</h2>
-            <p className="mt-2 font-serif text-3xl font-bold tabular-nums text-[#F2EFE9]">
-              ${sixMonthUsd}{" "}
+            <h2 className="mt-2.5 sm:mt-3 font-serif text-xl sm:text-2xl font-semibold text-[#F2EFE9]">6 Months</h2>
+            <p className="mt-1.5 sm:mt-2 font-serif text-2xl sm:text-3xl font-bold tabular-nums text-[#F2EFE9]">
+              ₹{sixMonthInr}{" "}
               <span className="text-sm font-normal text-[#A4B0A8]">
-                (₹{sixMonthInr}) / 6 months
+                (${sixMonthUsd}) / 6 months
               </span>
             </p>
             <p className="mt-1 text-xs font-medium text-[#D4A359]">
-              Just ${(Number(sixMonthUsd) / 6).toFixed(2)} (₹{Math.round(sixMonthInr / 6)})/month ·
+              Just ₹{Math.round(sixMonthInr / 6)} (${(Number(sixMonthUsd) / 6).toFixed(2)})/month ·
               Single 6-month pass
             </p>
 
             <ul className="mt-5 space-y-2.5 text-sm text-[#DCE4DF]">
               {[
                 "5 GB private book storage (files up to 50 MB)",
-                "Unlimited flashcard decks & daily revision email",
-                "Kindle & Readwise import + Anki, Notion & PDF export",
-                "Verified single-owner account · Pay via UPI or card",
+                "Everything in Just Read unlocked at scale",
+                "Google & Email multi-device vault sync",
+                "Anki, Notion, Obsidian & Kindle tools (Study Desk · Soon)",
               ].map((item) => (
                 <li key={item} className="flex items-start gap-2.5">
                   <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#D4A359]" />
@@ -254,7 +269,7 @@ export function BillingContentInline({
             onClick={() => handleStartPayment("six_month")}
             className="mt-6 inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-[12px] bg-[#D4A359] px-6 text-sm font-semibold text-[#101512] hover:bg-[#E0B572]"
           >
-            {user ? `Get 6 Months · $${sixMonthUsd} (₹${sixMonthInr})` : "Sign in for 6-Month Pass"}
+            {user ? `Get 6 Months · ₹${sixMonthInr} ($${sixMonthUsd})` : "Sign in for 6-Month Pass"}
           </button>
         </div>
       </div>

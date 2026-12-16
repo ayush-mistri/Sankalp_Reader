@@ -12,6 +12,33 @@ export interface UserProfile {
   avatarUrl?: string | null;
   lastLoginAtUtc?: string | null;
   currentDevice?: string | null;
+  isAdmin?: boolean;
+}
+
+export interface AdminOverviewResponse {
+  adminEmail: string;
+  environment: string;
+  totalUsers: number;
+  verifiedUsers: number;
+  totalBooks: number;
+  trashedBooks: number;
+  totalStorageBytes: number;
+  paymentOrdersCount: number;
+  databaseMode: string;
+  databaseConnected: boolean;
+  storageMode: string;
+  emailConfigured: boolean;
+  googleOAuthConfigured: boolean;
+  checkedAtUtc: string;
+}
+
+export interface HealthStatusResponse {
+  status: string;
+  service: string;
+  environment: string;
+  databaseMode: string;
+  storageMode: string;
+  timestampUtc: string;
 }
 
 export interface AuthResponse {

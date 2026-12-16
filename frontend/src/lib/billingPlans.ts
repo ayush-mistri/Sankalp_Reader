@@ -13,15 +13,15 @@ export const BILLING_PLANS: Record<BillingPlanId, BillingPlanDetails> = {
     id: "monthly",
     title: "Monthly Pass",
     periodLabel: "/ month",
-    baseInr: 199,
-    baseUsd: 2.49,
+    baseInr: 99,
+    baseUsd: 1.29,
   },
   six_month: {
     id: "six_month",
     title: "6 Months Pass",
     periodLabel: "/ 6 months",
-    baseInr: 999,
-    baseUsd: 11.99,
+    baseInr: 499,
+    baseUsd: 5.99,
   },
 };
 

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 interface PdfCanvasViewerProps {
   fileUrl: string;
   initialPage?: number;
+  jumpTarget?: { page: number; seq: number } | null;
   layoutMode?: "slides" | "scroll";
   onPageChange?: (page: number, totalPages: number) => void;
 }
@@ -29,7 +30,7 @@ function PdfScrollPage({ doc, pageNum, scale, aspectRatio, onVisible }: PdfScrol
     const el = hostRef.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
 
-    const root = el.closest("[data-reader-scroll-root]") as HTMLElement | null;
+    const root = el.closest("[data-reader-article-scroll], [data-reader-scroll-root]") as HTMLElement | null;
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -121,6 +122,7 @@ function PdfScrollPage({ doc, pageNum, scale, aspectRatio, onVisible }: PdfScrol
 export function PdfCanvasViewer({
   fileUrl,
   initialPage = 1,
+  jumpTarget = null,
   layoutMode = "slides",
   onPageChange,
 }: PdfCanvasViewerProps) {
@@ -152,6 +154,8 @@ export function PdfCanvasViewer({
   const [renderedKey, setRenderedKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const lastJumpSeqRef = useRef(0);
+  const restoredScrollUrlRef = useRef<string | null>(null);
 
   const pageNumber = pageState.url === fileUrl ? pageState.page : initialPage;
   const pageInput = pageState.url === fileUrl ? pageState.input : String(initialPage);
@@ -326,6 +330,45 @@ export function PdfCanvasViewer({
     [fileUrl, layoutMode, onPageChange, safePage, totalPages]
   );
 
+  // Honor programmatic page jumps (from Silk Ribbon or Sticky Bands) across Slides & Scroll modes
+  useEffect(() => {
+    if (!jumpTarget || jumpTarget.seq === lastJumpSeqRef.current) return;
+    if (!loadedPdf || loadedPdf.url !== fileUrl) return;
+    const seq = jumpTarget.seq;
+    const clamped = Math.min(Math.max(1, jumpTarget.page), loadedPdf.numPages);
+    const rafId = requestAnimationFrame(() => {
+      if (lastJumpSeqRef.current === seq) return;
+      lastJumpSeqRef.current = seq;
+      setPageState((prev) => ({
+        url: fileUrl,
+        page: clamped,
+        input: String(clamped),
+        dir: clamped >= (prev.url === fileUrl ? prev.page : initialPage) ? "next" : "prev",
+        moved: true,
+      }));
+      if (layoutMode === "scroll") {
+        const target = document.querySelector(`[data-pdf-scroll-page="${clamped}"]`);
+        target?.scrollIntoView({ behavior: "smooth", block: "start" });
+        onPageChange?.(clamped, loadedPdf.numPages);
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [jumpTarget, loadedPdf, fileUrl, layoutMode, initialPage, onPageChange]);
+
+  // Restore saved scroll page on initial load when opening in PDF Scroll mode
+  useEffect(() => {
+    if (layoutMode !== "scroll" || !loadedPdf || loadedPdf.url !== fileUrl) return;
+    if (restoredScrollUrlRef.current === fileUrl) return;
+    restoredScrollUrlRef.current = fileUrl;
+    if (initialPage > 1) {
+      const clamped = Math.min(initialPage, loadedPdf.numPages);
+      requestAnimationFrame(() => {
+        const target = document.querySelector(`[data-pdf-scroll-page="${clamped}"]`);
+        target?.scrollIntoView({ behavior: "auto", block: "start" });
+      });
+    }
+  }, [layoutMode, loadedPdf, fileUrl, initialPage]);
+
   const handleScrollVisible = useCallback(
     (visiblePage: number) => {
       setPageState((prev) => {
@@ -380,20 +423,22 @@ export function PdfCanvasViewer({
       }
     >
       <div
-        className={`flex w-full shrink-0 flex-wrap items-center justify-between gap-2 rounded-[11px] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-1.5 ${
+        className={`flex w-full shrink-0 flex-wrap items-center justify-center sm:justify-between gap-2 rounded-[11px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 sm:px-3 py-1.5 ${
           layoutMode === "scroll" ? "sticky top-2 z-20 shadow-sm" : ""
         }`}
       >
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            disabled={safePage <= 1 || isLoadingDoc}
-            onClick={() => goToPage(safePage - 1)}
-            aria-label="Previous page"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
+          {layoutMode === "scroll" && (
+            <button
+              type="button"
+              disabled={safePage <= 1 || isLoadingDoc}
+              onClick={() => goToPage(safePage - 1)}
+              aria-label="Previous page"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+          )}
 
           <form
             onSubmit={(e) => {
@@ -435,15 +480,17 @@ export function PdfCanvasViewer({
             <span className="text-[var(--muted)] tabular-nums">of {totalPages}</span>
           </form>
 
-          <button
-            type="button"
-            disabled={safePage >= totalPages || isLoadingDoc}
-            onClick={() => goToPage(safePage + 1)}
-            aria-label="Next page"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
+          {layoutMode === "scroll" && (
+            <button
+              type="button"
+              disabled={safePage >= totalPages || isLoadingDoc}
+              onClick={() => goToPage(safePage + 1)}
+              aria-label="Next page"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -539,20 +586,20 @@ export function PdfCanvasViewer({
           <div
             role="navigation"
             aria-label="PDF page navigation"
-            className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)]/95 px-2.5 py-1.5 text-xs shadow-[var(--shadow-lift)] backdrop-blur-md"
+            className="pointer-events-auto inline-flex items-center gap-1.5 sm:gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)]/95 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs shadow-[var(--shadow-lift)] backdrop-blur-md"
           >
             <button
               type="button"
               disabled={safePage <= 1 || isLoadingDoc}
               onClick={() => goToPage(safePage - 1)}
               aria-label="Previous PDF page"
-              className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-4 font-semibold text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
+              className="inline-flex min-h-[34px] sm:min-h-[36px] items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-2.5 sm:px-4 font-semibold text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
             >
-              <ChevronLeft className="h-4 w-4" />
+              <ChevronLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               <span>Back</span>
             </button>
 
-            <span className="px-2.5 font-mono text-xs font-medium text-[var(--muted)] tabular-nums">
+            <span className="px-1.5 sm:px-2.5 font-mono text-[11px] sm:text-xs font-medium text-[var(--muted)] tabular-nums">
               {safePage} / {totalPages}
             </span>
 
@@ -561,10 +608,10 @@ export function PdfCanvasViewer({
               disabled={safePage >= totalPages || isLoadingDoc}
               onClick={() => goToPage(safePage + 1)}
               aria-label="Next PDF page"
-              className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[var(--accent)] px-4 font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40"
+              className="inline-flex min-h-[34px] sm:min-h-[36px] items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 sm:px-4 font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40"
             >
               <span>Next</span>
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </button>
           </div>
         </div>

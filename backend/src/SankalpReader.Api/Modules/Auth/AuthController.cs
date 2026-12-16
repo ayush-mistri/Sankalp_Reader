@@ -28,6 +28,7 @@ public sealed class AuthController : ControllerBase
     private readonly JwtOptions _jwtOptions;
     private readonly ResendOptions _resendOptions;
     private readonly PlanLimitsOptions _planLimits;
+    private readonly AdminOptions _adminOptions;
 
     public AuthController(
         AppDbContext db,
@@ -38,7 +39,8 @@ public sealed class AuthController : ControllerBase
         ILogger<AuthController> logger,
         IOptions<JwtOptions> jwtOptions,
         IOptions<ResendOptions> resendOptions,
-        IOptions<PlanLimitsOptions> planLimits)
+        IOptions<PlanLimitsOptions> planLimits,
+        IOptions<AdminOptions> adminOptions)
     {
         _db = db;
         _passwordHasher = passwordHasher;
@@ -49,6 +51,7 @@ public sealed class AuthController : ControllerBase
         _jwtOptions = jwtOptions.Value;
         _resendOptions = resendOptions.Value;
         _planLimits = planLimits.Value;
+        _adminOptions = adminOptions.Value;
     }
 
     [HttpPost("register")]
@@ -602,7 +605,8 @@ public sealed class AuthController : ControllerBase
             providers,
             user.AvatarUrl,
             user.LastLoginAtUtc,
-            user.LastLoginUserAgent);
+            user.LastLoginUserAgent,
+            _adminOptions.IsAdminEmail(user.Email));
     }
 
     private void SetRefreshCookie(string rawToken, DateTimeOffset expiresAtUtc)

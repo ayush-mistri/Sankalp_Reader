@@ -3,12 +3,19 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Download, ShieldCheck, Trash2, User } from "lucide-react";
-import { FormEvent, useState } from "react";
+import { FormEvent, useState, useSyncExternalStore } from "react";
 import { UserAvatar } from "@/components/auth/UserAvatar";
 import { StorageMeter } from "@/components/ui/StorageMeter";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { apiFetch, setAuthSession, updateAuthUser } from "@/lib/api";
+import {
+  getGuestUsedStorageBytes,
+  getLibrarySnapshot,
+  getServerLibrarySnapshot,
+  subscribeLibrary,
+} from "@/lib/localBookStore";
 import { useAuthSession } from "@/lib/useAuthSession";
+import { WorkspaceModeSettingsCard } from "@/components/dashboard/WorkspaceModeSettings";
 
 export function SettingsContentInline({
   onOpenAuth,
@@ -17,6 +24,12 @@ export function SettingsContentInline({
 }) {
   const router = useRouter();
   const { user, checked } = useAuthSession();
+  const libSnap = useSyncExternalStore(
+    subscribeLibrary,
+    getLibrarySnapshot,
+    getServerLibrarySnapshot
+  );
+  const guestUsedBytes = getGuestUsedStorageBytes(libSnap.books, libSnap.trash);
   const [editedName, setEditedName] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -88,6 +101,8 @@ export function SettingsContentInline({
         </p>
       </div>
 
+      <WorkspaceModeSettingsCard />
+
       {loading ? (
         <div className="shadow-classic-card rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-6 text-sm text-[var(--muted)]">
           Checking session status...
@@ -134,7 +149,7 @@ export function SettingsContentInline({
           </div>
 
           <div className="space-y-5">
-            <StorageMeter usedBytes={42 * 1024 * 1024} maxBytes={100 * 1024 * 1024} isGuest />
+            <StorageMeter usedBytes={guestUsedBytes} maxBytes={100 * 1024 * 1024} isGuest />
             <div className="shadow-classic-card rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-5 space-y-2">
               <div className="flex items-center gap-2 text-[var(--accent)]">
                 <ShieldCheck className="h-4 w-4" />
@@ -173,7 +188,7 @@ export function SettingsContentInline({
                   Email
                 </p>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
-                  <p className="text-sm text-[var(--text)]">{user.email}</p>
+                  <p className="break-all text-sm text-[var(--text)]">{user.email}</p>
                   {user.linkedProviders?.includes("google") && (
                     <span className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text)]">
                       Google linked

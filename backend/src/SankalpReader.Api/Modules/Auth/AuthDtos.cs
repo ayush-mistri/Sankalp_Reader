@@ -26,7 +26,8 @@ public sealed record UserProfileDto(
     IReadOnlyList<string>? LinkedProviders = null,
     string? AvatarUrl = null,
     DateTimeOffset? LastLoginAtUtc = null,
-    string? CurrentDevice = null
+    string? CurrentDevice = null,
+    bool IsAdmin = false
 );
 
 public sealed record AuthResponse(

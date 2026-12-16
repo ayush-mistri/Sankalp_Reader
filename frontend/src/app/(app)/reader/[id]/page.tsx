@@ -63,12 +63,12 @@ function ReaderSkeleton() {
 async function ReaderContent({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const book = SAMPLE_BOOKS[id] ?? {
-    title: "Your Study Desk Document",
+    title: "Your Reading Desk Document",
     author: "Sankalp Reader",
     paragraphs: [
-      "Welcome to the Sankalp Reader Study Desk. Select any sentence in this passage to test the four ink highlights—Idea, Quote, Doubt, and To-do—or turn a passage into a flashcard.",
-      "Tap the bookmark ribbon in the top-right corner to mark your place, or tap the page background to enter distraction-free focus mode.",
-      "Use the sliders in the top bar to switch between Paper, Sepia, and Night themes, or enable Dyslexia mode with Atkinson Hyperlegible.",
+      "Welcome to the Sankalp Reader Reading Desk. Switch cleanly between Slide mode, continuous Scroll, and original PDF Page View using the reading rail.",
+      "Tap the bookmark icon in the top-right corner to pin your Silk Ribbon and jump straight back to this page from your 3D oak bookcase.",
+      "Open the side tools to browse Contents, search inside the book, tap any word for quick definitions, listen with Read Aloud, or switch between Paper, Sepia, and Night themes.",
     ],
     highlights: [],
   };
