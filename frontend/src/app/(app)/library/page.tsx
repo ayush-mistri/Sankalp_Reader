@@ -17,6 +17,8 @@ import { SankalpLogo } from "@/components/SankalpLogo";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { BookshelfSpines, type LibraryBook } from "@/components/library/BookshelfSpines";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { clearAllLocalUserData } from "@/lib/localBookStore";
+import { useScrollLock } from "@/lib/useScrollLock";
 import { apiFetch, refreshSession, setAccessToken } from "@/lib/api";
 import { computeFileSha256 } from "@/lib/localBookStore";
 import type {
@@ -113,7 +115,9 @@ export default function LibraryPage() {
     existingBook: LibraryBook;
   } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<LibraryBook | null>(null);
+  const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
   const [authPromptReason, setAuthPromptReason] = useState<string | null>(null);
+  useScrollLock(Boolean(authPromptReason));
   const [undoItem, setUndoItem] = useState<LibraryBook | null>(null);
 
   const loadData = useCallback(async () => {
@@ -288,7 +292,15 @@ export default function LibraryPage() {
       setAccessToken(null);
       setUser(null);
       setBooks([]);
-      router.refresh();
+      clearAllLocalUserData();
+      if (typeof window !== "undefined") {
+        try {
+          window.sessionStorage.removeItem("sr_initial_redirect_done");
+        } catch {
+          // Ignore storage errors
+        }
+        window.location.assign("/");
+      }
     }
   }
 
@@ -331,7 +343,7 @@ export default function LibraryPage() {
             {user ? (
               <button
                 type="button"
-                onClick={handleLogout}
+                onClick={() => setConfirmLogoutOpen(true)}
                 aria-label="Sign out"
                 className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--text)] hover:border-[var(--accent)]"
               >
@@ -585,9 +597,13 @@ export default function LibraryPage() {
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 px-4 backdrop-blur-xs"
+          onClick={() => setAuthPromptReason(null)}
+          className="fixed inset-0 z-50 flex cursor-pointer items-center justify-center bg-black/45 px-4 backdrop-blur-xs"
         >
-          <div className="w-full max-w-sm rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-lift)]">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm cursor-default rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-lift)]"
+          >
             <h2 className="font-serif text-xl font-semibold text-[var(--text)]">
               Sign in to continue
             </h2>
@@ -629,6 +645,18 @@ export default function LibraryPage() {
         onCancel={() => setPendingDelete(null)}
         onConfirm={() => {
           void confirmDeleteBook();
+        }}
+      />
+      <ConfirmDialog
+        open={confirmLogoutOpen}
+        title="Sign out?"
+        description="Are you sure you want to sign out of your Sankalp Reader account?"
+        confirmLabel="Sign out"
+        cancelLabel="Stay signed in"
+        onCancel={() => setConfirmLogoutOpen(false)}
+        onConfirm={() => {
+          setConfirmLogoutOpen(false);
+          void handleLogout();
         }}
       />
     </div>

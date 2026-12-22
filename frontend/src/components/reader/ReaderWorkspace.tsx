@@ -10,7 +10,6 @@ import {
   ChevronRight,
   ChevronUp,
   CornerUpLeft,
-  FileText,
   Highlighter,
   Layers,
   List,
@@ -28,26 +27,29 @@ import {
   StickyNote,
   Tag,
   Trash2,
+  Type,
   Volume2,
   X,
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PdfCanvasViewer } from "@/components/reader/PdfCanvasViewer";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { apiFetch, refreshSession } from "@/lib/api";
+import { apiFetch, ensureAuthSession } from "@/lib/api";
+import { parseEpubBlob } from "@/lib/epubParser";
 import type { ParsedChapter } from "@/lib/epubParser";
 import {
   type BookRibbon,
   type StickyBand,
   type StickyBandColor,
   clearBookRibbon,
-  extractPdfParagraphs,
   getBookHighlights,
   getBookRibbon,
   getBookStickyBands,
+  getLibrarySnapshot,
   loadLocalBookContent,
+  MAX_HUMAN_WPM,
+  parseTxtIntoParagraphs,
   recordReadingActivity,
-  runPdfOcrPages,
   saveBookHighlights,
   saveBookRibbon,
   saveBookStickyBands,
@@ -431,6 +433,8 @@ interface SpeechChunk {
 const SPEECH_RATE_STORAGE_KEY = "sankalp-reader-tts-rate-v1";
 const SPEECH_VOICE_STORAGE_KEY = "sankalp-reader-tts-voice-v1";
 const SPEECH_AUTOTURN_STORAGE_KEY = "sankalp-reader-tts-autoturn-v1";
+const FONT_SIZE_STORAGE_KEY = "sankalp-reader-font-size-v1";
+const FONT_SIZE_PRESETS = [14, 16, 18, 20, 22] as const;
 const SPEECH_SPEED_PRESETS = [0.75, 1, 1.25, 1.5, 2] as const;
 
 function splitTextIntoSentences(raw: string): string[] {
@@ -478,6 +482,11 @@ function formatSpeechRate(rate: number): string {
   return Number.isInteger(rate) ? `${rate}.0×` : `${Number(rate.toFixed(2))}×`;
 }
 
+// Offset +0.50 so displayed 1.0x speaks at 1.5x, 1.25x speaks at 1.75x, etc.
+function toActualSpeechRate(displayRate: number): number {
+  return Math.min(3, Math.max(0.5, Number((displayRate + 0.5).toFixed(2))));
+}
+
 export function ReaderWorkspace({
   bookId,
   title: initialTitle,
@@ -487,8 +496,9 @@ export function ReaderWorkspace({
   embedded = false,
 }: ReaderWorkspaceProps) {
   const [activeTool, setActiveTool] = useState<
-    "toc" | "search" | "bands" | "notes" | "speech" | null
+    "toc" | "search" | "bands" | "notes" | "speech" | "font" | null
   >(null);
+  const [readerFontSize, setReaderFontSize] = useState(16);
   const [highlighterOn, setHighlighterOn] = useState(false);
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [ribbonMenuOpen, setRibbonMenuOpen] = useState(false);
@@ -543,7 +553,6 @@ export function ReaderWorkspace({
   const allowHighlights = workspacePrefs.features.highlightsNotes;
   const allowFlashcards = workspacePrefs.features.flashcardsRevision;
   const allowStickyBands = workspacePrefs.features.stickyBands;
-  const allowPdfOcr = workspacePrefs.features.pdfOcr;
   const effectiveHighlighterOn = allowHighlights && highlighterOn;
   const hasBandsStrip = allowStickyBands && stickyBands.length > 0;
 
@@ -684,15 +693,7 @@ export function ReaderWorkspace({
       window.removeEventListener("resize", measure);
     };
   }, [embedded, hasBandsStrip]);
-  const [extractingPdfText, setExtractingPdfText] = useState(false);
-  const [extractedPdfForUrl, setExtractedPdfForUrl] = useState<string | null>(null);
-  const [ocrCompletedForUrl, setOcrCompletedForUrl] = useState<string | null>(null);
-  const [pdfTextNotice, setPdfTextNotice] = useState<"legacy-font" | "scanned" | null>(null);
   const [pdfTotalPages, setPdfTotalPages] = useState(1);
-  const [ocrLang, setOcrLang] = useState("guj+eng");
-  const [ocrRunning, setOcrRunning] = useState(false);
-  const [ocrProgressText, setOcrProgressText] = useState<string | null>(null);
-  const [ocrPageStart, setOcrPageStart] = useState(1);
   const [currentPage, setCurrentPage] = useState(1);
   const [pdfJumpTarget, setPdfJumpTarget] = useState<{ page: number; seq: number } | null>(null);
   const [pendingDeleteHighlight, setPendingDeleteHighlight] = useState<ReaderHighlight | null>(null);
@@ -717,6 +718,7 @@ export function ReaderWorkspace({
   const [speechAutoTurn, setSpeechAutoTurn] = useState(true);
   const [speechVoiceURI, setSpeechVoiceURI] = useState("");
   const [speechVoices, setSpeechVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [voiceMenuOpen, setVoiceMenuOpen] = useState(false);
   const [speechChunks, setSpeechChunks] = useState<SpeechChunk[]>([]);
   const [speechChunkIndex, setSpeechChunkIndex] = useState(0);
 
@@ -741,7 +743,8 @@ export function ReaderWorkspace({
     let objectUrlToRevoke: string | undefined;
 
     async function loadBook() {
-      const localContent = await loadLocalBookContent(bookId);
+      const isCloudBook = !bookId.startsWith("demo-") && !bookId.startsWith("local-");
+      const localContent = isCloudBook ? null : await loadLocalBookContent(bookId);
       if (!active) {
         if (localContent?.pdfObjectUrl) URL.revokeObjectURL(localContent.pdfObjectUrl);
         return;
@@ -766,60 +769,9 @@ export function ReaderWorkspace({
           const savedPage = Math.max(1, savedRibbon?.pageNumber ?? localContent.currentPage ?? 1);
           setCurrentPage(savedPage);
 
-          if (savedRibbon?.pdfMode === "text") {
-            setPdfMode("text");
-            setExtractingPdfText(true);
-            try {
-              const extracted = await extractPdfParagraphs(localContent.pdfObjectUrl);
-              if (!active) return;
-              const extractedStarts = extracted.chapters.map((c) => c.paragraphIndex);
-              activeParagraphsRef.current = extracted.paragraphs;
-              chapterStartsRef.current = extractedStarts;
-              setActiveParagraphs(extracted.paragraphs);
-              setChapters(extracted.chapters);
-              setPdfTotalPages(extracted.numPages);
-              setExtractedPdfForUrl(localContent.pdfObjectUrl);
-              if (extracted.legacyFontDetected) {
-                setPdfTextNotice("legacy-font");
-                setOcrLang("guj+eng");
-                setOcrPageStart(savedPage);
-              } else if (extracted.isScanned) {
-                setPdfTextNotice("scanned");
-                setOcrPageStart(savedPage);
-              } else {
-                setPdfTextNotice(null);
-              }
-              const resumePara = Math.max(0, savedRibbon.paragraphIndex ?? 0);
-              anchorParaRef.current = resumePara;
-              if (resumePara > 0) {
-                const targetSlides = paginateParagraphs(
-                  extracted.paragraphs,
-                  slideBudgetRef.current,
-                  extractedStarts
-                );
-                const targetSlideIdx = findSlideIndexForParagraph(resumePara, targetSlides);
-                setSlideState({ index: targetSlideIdx, dir: "next", moved: false });
-                setScrollParaIndex(resumePara);
-                if (targetLayout === "scroll") {
-                  requestAnimationFrame(() => {
-                    requestAnimationFrame(() => {
-                      document
-                        .getElementById(`para-${resumePara}`)
-                        ?.scrollIntoView({ behavior: "auto", block: "start" });
-                    });
-                  });
-                }
-              }
-            } catch {
-              setPdfMode("canvas");
-            } finally {
-              if (active) setExtractingPdfText(false);
-            }
-          } else {
-            setPdfMode("canvas");
-            if (savedPage > 1) {
-              setPdfJumpTarget((prev) => ({ page: savedPage, seq: (prev?.seq ?? 0) + 1 }));
-            }
+          setPdfMode("canvas");
+          if (savedPage > 1) {
+            setPdfJumpTarget((prev) => ({ page: savedPage, seq: (prev?.seq ?? 0) + 1 }));
           }
         } else {
           setPdfUrl(null);
@@ -862,7 +814,7 @@ export function ReaderWorkspace({
         return;
       }
 
-      const session = await refreshSession();
+      const session = await ensureAuthSession();
       if (!session || !active) {
         setLoadingBook(false);
         return;
@@ -876,37 +828,87 @@ export function ReaderWorkspace({
           }>(`/api/reader/${bookId}/state`),
         ]);
         if (!active) return;
-        setBookFormat("pdf");
-        setPdfUrl(downloadUrl);
-        setPdfMode("canvas");
+
+        const storedFormat =
+          getLibrarySnapshot().books.find((b) => b.id === bookId)?.format ?? "pdf";
+        setBookFormat(storedFormat);
+
         const localBands = getBookStickyBands(bookId);
         setStickyBands(localBands);
         const localRib = getBookRibbon(bookId);
-        const page = Math.max(1, state.progress?.currentPage ?? localRib?.pageNumber ?? 1);
-        setCurrentPage(page);
-        if (page > 1) {
-          setPdfJumpTarget((prev) => ({ page, seq: (prev?.seq ?? 0) + 1 }));
-        }
-        if (localRib) {
-          setRibbon(localRib);
-          ribbonRef.current = localRib;
-          if (localRib.readingLayout) setReadingLayout(localRib.readingLayout);
-        } else if (state.progress) {
-          const pct = Math.round(
-            (page / Math.max(1, state.progress.totalPages || 1)) * 100
-          );
-          const nextRib: BookRibbon = {
-            mode: "auto",
-            paragraphIndex: 0,
-            pageNumber: page,
-            progressPercent: pct,
-            readingLayout: "slides",
-            pdfMode: "canvas",
-            label: `Page ${page}`,
-            updatedAt: new Date().toISOString(),
-          };
-          setRibbon(nextRib);
-          ribbonRef.current = nextRib;
+
+        if (storedFormat === "epub" || storedFormat === "txt") {
+          setPdfUrl(null);
+          const fileRes = await fetch(downloadUrl);
+          if (!fileRes.ok) throw new Error("Failed to download book file.");
+          const blob = await fileRes.blob();
+          if (!active) return;
+
+          if (storedFormat === "epub") {
+            const parsed = await parseEpubBlob(blob);
+            if (!active) return;
+            const chStarts = parsed.chapters.map((c) => c.paragraphIndex);
+            activeParagraphsRef.current = parsed.paragraphs;
+            chapterStartsRef.current = chStarts;
+            setActiveParagraphs(parsed.paragraphs);
+            setChapters(parsed.chapters);
+            if (parsed.author) setDisplayAuthor(parsed.author);
+          } else {
+            const parsed = parseTxtIntoParagraphs(await blob.text());
+            if (!active) return;
+            const chStarts = parsed.chapters.map((c) => c.paragraphIndex);
+            activeParagraphsRef.current = parsed.paragraphs;
+            chapterStartsRef.current = chStarts;
+            setActiveParagraphs(parsed.paragraphs);
+            setChapters(parsed.chapters);
+          }
+
+          if (localRib) {
+            setRibbon(localRib);
+            ribbonRef.current = localRib;
+            if (localRib.readingLayout) setReadingLayout(localRib.readingLayout);
+          }
+          const resumePara = Math.max(0, localRib?.paragraphIndex ?? 0);
+          anchorParaRef.current = resumePara;
+          if (resumePara > 0) {
+            const targetSlides = paginateParagraphs(
+              activeParagraphsRef.current,
+              slideBudgetRef.current,
+              chapterStartsRef.current
+            );
+            const targetSlideIdx = findSlideIndexForParagraph(resumePara, targetSlides);
+            setSlideState({ index: targetSlideIdx, dir: "next", moved: false });
+            setScrollParaIndex(resumePara);
+          }
+        } else {
+          setPdfUrl(downloadUrl);
+          setPdfMode("canvas");
+          const page = Math.max(1, state.progress?.currentPage ?? localRib?.pageNumber ?? 1);
+          setCurrentPage(page);
+          if (page > 1) {
+            setPdfJumpTarget((prev) => ({ page, seq: (prev?.seq ?? 0) + 1 }));
+          }
+          if (localRib) {
+            setRibbon(localRib);
+            ribbonRef.current = localRib;
+            if (localRib.readingLayout) setReadingLayout(localRib.readingLayout);
+          } else if (state.progress) {
+            const pct = Math.round(
+              (page / Math.max(1, state.progress.totalPages || 1)) * 100
+            );
+            const nextRib: BookRibbon = {
+              mode: "auto",
+              paragraphIndex: 0,
+              pageNumber: page,
+              progressPercent: pct,
+              readingLayout: "slides",
+              pdfMode: "canvas",
+              label: `Page ${page}`,
+              updatedAt: new Date().toISOString(),
+            };
+            setRibbon(nextRib);
+            ribbonRef.current = nextRib;
+          }
         }
       } catch {
         // Fallback to sample text if book is not accessible
@@ -941,10 +943,13 @@ export function ReaderWorkspace({
       if (validRead) {
         creditedPdfPagesRef.current.add(prevPage);
       }
-      const wordsDelta = validRead ? Math.min(260, Math.round((dwellSec / 60) * 520)) : 0;
+      const wordsDelta = validRead
+        ? Math.min(220, Math.round((dwellSec / 60) * MAX_HUMAN_WPM))
+        : 0;
+      const pdfPageDone = validRead && dwellSec >= 10;
       if (validRead || sec > 0) {
         recordReadingActivity({
-          pagesDelta: validRead ? 1 : 0,
+          pagesDelta: pdfPageDone ? 1 : 0,
           wordsDelta,
           secondsDelta: sec,
         });
@@ -974,92 +979,6 @@ export function ReaderWorkspace({
     [bookId, readingLayout, flushActiveSeconds, consumePageDwellSeconds]
   );
 
-  async function handleSwitchPdfMode(nextMode: "canvas" | "text") {
-    if (nextMode === "canvas" && speechStatusRef.current !== "idle") {
-      stopSpeech();
-    }
-    setPdfMode(nextMode);
-    if ((ribbonRef.current?.mode ?? "auto") === "auto") {
-      const updated: BookRibbon = {
-        mode: "auto",
-        paragraphIndex: nextMode === "canvas" ? 0 : anchorParaRef.current,
-        pageNumber: currentPage,
-        progressPercent: ribbonRef.current?.progressPercent ?? 0,
-        readingLayout,
-        pdfMode: nextMode,
-        label: nextMode === "canvas" ? `Page ${currentPage}` : `Slide ${safeSlideIndex + 1}`,
-        updatedAt: new Date().toISOString(),
-      };
-      ribbonRef.current = updated;
-      setRibbon(updated);
-      saveBookRibbon(bookId, updated);
-    }
-    if (
-      nextMode === "text" &&
-      pdfUrl &&
-      extractedPdfForUrl !== pdfUrl &&
-      ocrCompletedForUrl !== pdfUrl &&
-      !extractingPdfText
-    ) {
-      setExtractingPdfText(true);
-      try {
-        const extracted = await extractPdfParagraphs(pdfUrl);
-        activeParagraphsRef.current = extracted.paragraphs;
-        chapterStartsRef.current = extracted.chapters.map((c) => c.paragraphIndex);
-        setActiveParagraphs(extracted.paragraphs);
-        setChapters(extracted.chapters);
-        setPdfTotalPages(extracted.numPages);
-        setExtractedPdfForUrl(pdfUrl);
-        if (extracted.legacyFontDetected) {
-          setPdfTextNotice("legacy-font");
-          setOcrLang("guj+eng");
-          setOcrPageStart(Math.max(1, currentPage));
-        } else if (extracted.isScanned) {
-          setPdfTextNotice("scanned");
-          setOcrPageStart(Math.max(1, currentPage));
-        } else {
-          setPdfTextNotice(null);
-        }
-      } catch {
-        showBriefToast("Could not extract text from this PDF.");
-      } finally {
-        setExtractingPdfText(false);
-      }
-    }
-  }
-
-  async function handleRunPdfOcr() {
-    if (!pdfUrl || ocrRunning) return;
-    setOcrRunning(true);
-    const startPage = Math.max(1, ocrPageStart);
-    const endPage = Math.min(pdfTotalPages, startPage + 9);
-    setOcrProgressText(`Scanning page 1 of ${Math.max(1, endPage - startPage + 1)}...`);
-    try {
-      const result = await runPdfOcrPages(pdfUrl, {
-        langs: ocrLang,
-        startPage,
-        endPage,
-        onProgress: (done, total) => setOcrProgressText(`Scanning page ${done} of ${total}...`),
-      });
-      activeParagraphsRef.current = result.paragraphs;
-      chapterStartsRef.current = result.chapters.map((c) => c.paragraphIndex);
-      setActiveParagraphs(result.paragraphs);
-      setChapters(result.chapters);
-      setPdfTotalPages(result.numPages);
-      setOcrCompletedForUrl(pdfUrl);
-      anchorParaRef.current = 0;
-      setSlideState({ index: 0, dir: "next", moved: false });
-      const nextStart = endPage < result.numPages ? endPage + 1 : 1;
-      setOcrPageStart(nextStart);
-      showBriefToast(`Converted PDF pages ${startPage}–${endPage} to readable text`);
-    } catch {
-      showBriefToast("OCR failed for these pages. Please verify internet access for the language pack.");
-    } finally {
-      setOcrRunning(false);
-      setOcrProgressText(null);
-    }
-  }
-
   useEffect(() => {
     if (typeof window === "undefined") return;
     let mounted = true;
@@ -1082,6 +1001,13 @@ export function ReaderWorkspace({
         if (savedAuto === "0") {
           setSpeechAutoTurn(false);
           speechAutoTurnRef.current = false;
+        }
+        const savedFont = Number.parseInt(
+          window.localStorage.getItem(FONT_SIZE_STORAGE_KEY) ?? "",
+          10
+        );
+        if (!Number.isNaN(savedFont) && savedFont >= 12 && savedFont <= 26) {
+          setReaderFontSize(savedFont);
         }
       } catch {
         // Ignore storage read restrictions
@@ -1135,7 +1061,19 @@ export function ReaderWorkspace({
     setActiveTool(null);
   }, [activeTool]);
 
-  function toggleTool(tool: "toc" | "search" | "bands" | "notes" | "speech") {
+  function updateReaderFontSize(nextSize: number) {
+    const clamped = Math.min(26, Math.max(12, Math.round(nextSize)));
+    setReaderFontSize(clamped);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(FONT_SIZE_STORAGE_KEY, String(clamped));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }
+
+  function toggleTool(tool: "toc" | "search" | "bands" | "notes" | "speech" | "font") {
     setColorPickerOpen(false);
     setRibbonMenuOpen(false);
     if (activeTool === tool) {
@@ -1232,9 +1170,6 @@ export function ReaderWorkspace({
     if (closeAfter) {
       setColorPickerOpen(false);
     }
-    if (pdfUrl && pdfMode === "canvas") {
-      void handleSwitchPdfMode("text");
-    }
     showBriefToast(`${label} highlighter active`);
   }
 
@@ -1247,12 +1182,7 @@ export function ReaderWorkspace({
       showBriefToast("Highlighter turned off");
       return;
     }
-    if (pdfUrl && pdfMode === "canvas") {
-      void handleSwitchPdfMode("text");
-      showBriefToast(`Switched to Text View · Highlighter ON (${selectedColorLabel})`);
-    } else {
-      showBriefToast(`Highlighter ON (${selectedColorLabel})`);
-    }
+    showBriefToast(`Highlighter ON (${selectedColorLabel})`);
   }
 
   function handleTextSelection(paragraphIndex: number) {
@@ -1445,16 +1375,19 @@ export function ReaderWorkspace({
       const sec = flushActiveSeconds();
       const prevText = slides[safeSlideIndex]?.items.map((it) => it.text).join(" ").trim() ?? "";
       const prevWords = prevText ? prevText.split(/\s+/).length : 0;
-      const minDwell = prevWords > 30 ? 4 : 2;
+      const minDwell = prevWords > 60 ? 5 : 3;
       const validRead =
         changed && dwellSec >= minDwell && !creditedSlidesRef.current.has(safeSlideIndex);
       if (validRead) {
         creditedSlidesRef.current.add(safeSlideIndex);
       }
-      const wordsDelta = validRead ? Math.min(prevWords, Math.round((dwellSec / 60) * 520)) : 0;
+      const wordsDelta = validRead
+        ? Math.min(prevWords, Math.round((dwellSec / 60) * MAX_HUMAN_WPM))
+        : 0;
+      const pageCompleted = validRead && wordsDelta >= Math.min(prevWords, 120);
       if (validRead || sec > 0) {
         recordReadingActivity({
-          pagesDelta: validRead ? 1 : 0,
+          pagesDelta: pageCompleted ? 1 : 0,
           wordsDelta,
           secondsDelta: sec,
         });
@@ -1483,14 +1416,12 @@ export function ReaderWorkspace({
         setCurrentPage(pageNumber);
         setPdfJumpTarget((prev) => ({ page: pageNumber, seq: (prev?.seq ?? 0) + 1 }));
       } else {
-        if (pdfUrl && pageNumber === undefined && pdfMode === "canvas") {
-          void handleSwitchPdfMode("text");
-        }
         anchorParaRef.current = paragraphIndex;
         if (isTextSlidesActive) {
           const targetSlideIdx = findSlideIndexForParagraph(paragraphIndex, slides);
           goToSlide(targetSlideIdx);
         } else {
+          furthestScrollParaRef.current = Math.max(furthestScrollParaRef.current, paragraphIndex);
           setScrollParaIndex(paragraphIndex);
           requestAnimationFrame(() => {
             document
@@ -1505,7 +1436,6 @@ export function ReaderWorkspace({
       }
       if (toastMsg) showBriefToast(toastMsg);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [pdfUrl, pdfMode, isTextSlidesActive, slides, goToSlide, closeToolPanel]
   );
 
@@ -1584,9 +1514,11 @@ export function ReaderWorkspace({
           .trim();
         const rawWords = advancedText ? advancedText.split(/\s+/).length : 0;
         const minDwell = rawWords > 30 ? 4 : 2;
-        if (dwellSec >= minDwell) {
-          wordsDelta = Math.min(rawWords, Math.round((dwellSec / 60) * 520));
-          pagesDelta = Math.max(1, Math.round((topPara - furthestScrollParaRef.current) / 3));
+        if (dwellSec >= minDwell && rawWords > 0) {
+          wordsDelta = Math.min(rawWords, Math.round((dwellSec / 60) * MAX_HUMAN_WPM));
+          const rawPages = Math.max(1, Math.round((topPara - furthestScrollParaRef.current) / 3));
+          pagesDelta =
+            wordsDelta >= 120 ? Math.min(rawPages, Math.max(1, Math.floor(wordsDelta / 200))) : 0;
         }
         furthestScrollParaRef.current = topPara;
       }
@@ -1798,7 +1730,7 @@ export function ReaderWorkspace({
       }
 
       const utterance = new SpeechSynthesisUtterance(chunk.text);
-      utterance.rate = speechRateRef.current;
+      utterance.rate = toActualSpeechRate(speechRateRef.current);
       if (speechVoiceURIRef.current) {
         const chosen = speechVoicesRef.current.find(
           (v) => v.voiceURI === speechVoiceURIRef.current
@@ -2085,18 +2017,6 @@ export function ReaderWorkspace({
           <p className="rounded-[10px] border border-dashed border-[var(--border)] bg-[var(--surface-2)] p-3 text-xs text-[var(--muted)]">
             No sections detected yet.
           </p>
-          {pdfUrl && pdfMode === "canvas" && (
-            <button
-              type="button"
-              onClick={() => {
-                void handleSwitchPdfMode("text");
-                onAfterJump?.();
-              }}
-              className="inline-flex min-h-[36px] w-full items-center justify-center rounded-[9px] bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)]"
-            >
-              Load sections from PDF
-            </button>
-          )}
         </div>
       );
     }
@@ -2114,9 +2034,6 @@ export function ReaderWorkspace({
               key={`${idx}-${ch.paragraphIndex}-${ch.title}`}
               type="button"
               onClick={() => {
-                if (pdfUrl && pdfMode === "canvas") {
-                  void handleSwitchPdfMode("text");
-                }
                 if (isTextSlidesActive) {
                   goToSlide(targetSlideIdx === -1 ? 0 : targetSlideIdx);
                 } else {
@@ -2163,10 +2080,30 @@ export function ReaderWorkspace({
     query: string,
     keyPrefix: string,
     segmentBaseOffset = 0,
-    activeCharOffset?: number
+    activeCharOffset?: number,
+    activeSpeechText?: string
   ): React.ReactNode {
     const q = query.trim();
-    if (!q) return segment;
+    if (!q) {
+      if (!activeSpeechText) return segment;
+      const speechPos = segment.indexOf(activeSpeechText);
+      if (speechPos === -1) return segment;
+      const before = segment.slice(0, speechPos);
+      const spoken = segment.slice(speechPos, speechPos + activeSpeechText.length);
+      const after = segment.slice(speechPos + activeSpeechText.length);
+      return (
+        <Fragment key={`${keyPrefix}-sp`}>
+          {before}
+          <mark
+            data-active-speech="true"
+            className="rounded-[4px] bg-[var(--accent)]/18 px-0.5 text-inherit underline decoration-[var(--accent)] decoration-2 underline-offset-4"
+          >
+            {spoken}
+          </mark>
+          {after}
+        </Fragment>
+      );
+    }
     const lowerSeg = segment.toLowerCase();
     const lowerQ = q.toLowerCase();
     const out: React.ReactNode[] = [];
@@ -2205,6 +2142,9 @@ export function ReaderWorkspace({
 
   function renderParagraphWithHighlights(text: string, idx: number, itemIdx: number) {
     const trimmedSearch = activeTool === "search" ? searchQuery.trim() : "";
+    const activeSpeechChunk = speechStatus !== "idle" ? speechChunks[speechChunkIndex] : undefined;
+    const activeSpeechText =
+      activeSpeechChunk && activeSpeechChunk.paragraphIndex === idx ? activeSpeechChunk.text : undefined;
     const activeCharOffset =
       trimmedSearch &&
       activeOccurrence &&
@@ -2216,7 +2156,7 @@ export function ReaderWorkspace({
 
     const pHighlights = allowHighlights ? highlights.filter((h) => h.paragraphIndex === idx) : [];
     if (pHighlights.length === 0) {
-      return renderTextWithSearch(text, trimmedSearch, `p${idx}`, 0, activeCharOffset);
+      return renderTextWithSearch(text, trimmedSearch, `p${idx}`, 0, activeCharOffset, activeSpeechText);
     }
 
     const ranges: { start: number; end: number; hl: ReaderHighlight }[] = [];
@@ -2372,7 +2312,7 @@ export function ReaderWorkspace({
                     <p className="text-xs font-medium uppercase tracking-[0.08em] text-[var(--muted)]">
                       {bookId.startsWith("demo-")
                         ? "Sample Book · Study Desk"
-                        : `${bookFormat.toUpperCase()} Document${pdfUrl ? (pdfMode === "canvas" ? " · Page View" : " · Text & Highlights") : ""}`}
+                        : `${bookFormat.toUpperCase()} Document${pdfUrl ? " · Page View" : ""}`}
                     </p>
                     {isTextSlidesActive && (
                       <span className="font-mono text-[11px] font-medium text-[var(--accent)] tabular-nums">
@@ -2610,7 +2550,7 @@ export function ReaderWorkspace({
               <div className="mt-8 space-y-3 rounded-[12px] border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--muted)]">
                 Opening book from your private vault...
               </div>
-            ) : pdfUrl && pdfMode === "canvas" ? (
+            ) : pdfUrl ? (
               <div
                 className={
                   isPdfCanvasSlides ? "mt-2.5 flex min-h-0 flex-1 flex-col" : "mt-5"
@@ -2624,75 +2564,8 @@ export function ReaderWorkspace({
                   onPageChange={handlePdfPageChange}
                 />
               </div>
-            ) : extractingPdfText ? (
-              <div className="mt-8 space-y-3 rounded-[12px] border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--muted)]">
-                Extracting readable text from PDF for highlighting...
-              </div>
             ) : (
               <>
-                {pdfUrl && pdfMode === "text" && pdfTextNotice && (
-                  <div
-                    role="status"
-                    className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[var(--eyebrow)]/55 bg-[var(--surface)] p-3.5 text-xs shadow-sm"
-                  >
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="font-semibold text-[var(--text)]">
-                        {pdfTextNotice === "legacy-font"
-                          ? "Regional/non-Unicode PDF font detected"
-                          : "Scanned image PDF detected"}
-                      </p>
-                      <p className="text-[var(--muted)]">
-                        {pdfTextNotice === "legacy-font"
-                          ? allowPdfOcr
-                            ? "This PDF draws Gujarati/Hindi text using legacy custom font codes. Read the original language cleanly in Page View, or convert pages below using OCR."
-                            : "This PDF draws Gujarati/Hindi text using legacy custom font codes. Read the original language cleanly in Page View."
-                          : allowPdfOcr
-                          ? "No selectable text found inside this PDF. Read visually in Page View, or run OCR below."
-                          : "No selectable text found inside this PDF. Open Page View to read visually."}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      {allowPdfOcr && (
-                        <>
-                          <select
-                            aria-label="Select OCR language"
-                            value={ocrLang}
-                            onChange={(e) => setOcrLang(e.target.value)}
-                            disabled={ocrRunning}
-                            className="min-h-[34px] rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 text-xs font-medium text-[var(--text)]"
-                          >
-                            <option value="guj+eng">Gujarati + English</option>
-                            <option value="hin+eng">Hindi + English</option>
-                            <option value="mar+eng">Marathi + English</option>
-                            <option value="san+eng">Sanskrit + English</option>
-                            <option value="eng">English</option>
-                          </select>
-
-                          <button
-                            type="button"
-                            disabled={ocrRunning}
-                            onClick={() => void handleRunPdfOcr()}
-                            className="inline-flex min-h-[34px] items-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-3 font-semibold text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
-                          >
-                            {ocrRunning
-                              ? ocrProgressText || "Running OCR..."
-                              : `Convert via OCR (${ocrPageStart}–${Math.min(pdfTotalPages, ocrPageStart + 9)})`}
-                          </button>
-                        </>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => void handleSwitchPdfMode("canvas")}
-                        className="inline-flex min-h-[34px] items-center rounded-[8px] bg-[var(--accent)] px-3 font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
-                      >
-                        Open Page View
-                      </button>
-                    </div>
-                  </div>
-                )}
-
                 <div
                 onTouchStart={(e) => {
                   if (!isTextSlidesActive) return;
@@ -2717,7 +2590,8 @@ export function ReaderWorkspace({
               >
                 <div
                   key={isTextSlidesActive ? `slide-${safeSlideIndex}` : "scroll-all"}
-                  className={`space-y-3 sm:space-y-4 font-serif text-[15px] sm:text-[16px] leading-[1.68] sm:leading-[1.7] text-[var(--text)] ${
+                  style={{ fontSize: `${readerFontSize}px` }}
+                  className={`space-y-3 sm:space-y-4 font-serif leading-[1.68] sm:leading-[1.7] text-[var(--text)] ${
                     isTextSlidesActive
                       ? slideState.moved
                         ? slideState.dir === "next"
@@ -2751,11 +2625,11 @@ export function ReaderWorkspace({
                 </div>
 
                 {isTextSlidesActive && totalSlides > 1 && (
-                  <div className="mt-auto flex shrink-0 justify-center pt-3 sm:pt-4 pb-1 sm:sticky sm:bottom-1 sm:z-30 sm:pointer-events-none">
+                  <div className="mt-auto flex shrink-0 justify-center pt-3 sm:pt-4 pb-1 sticky bottom-1 z-30 pointer-events-none">
                     <div
                       role="navigation"
                       aria-label="Slide navigation"
-                      className="sm:pointer-events-auto inline-flex items-center gap-1.5 sm:gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)]/95 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs shadow-[var(--shadow-lift)] backdrop-blur-md"
+                      className="pointer-events-auto inline-flex items-center gap-1.5 sm:gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)]/95 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs shadow-[var(--shadow-lift)] backdrop-blur-md"
                     >
                       <button
                         type="button"
@@ -2794,15 +2668,24 @@ export function ReaderWorkspace({
 
       {/* Floating Ink Highlight Toolbar */}
       {selectionState && (
-        <div
-          role="dialog"
-          aria-label="Highlight selection"
+        <>
+          <div
+            className="fixed inset-0 z-40"
+            onClick={() => {
+              setSelectionState(null);
+              setEditingNoteFor(null);
+            }}
+            aria-hidden="true"
+          />
+          <div
+            role="dialog"
+            aria-label="Highlight selection"
           className={`fixed left-1/2 z-50 w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-2.5 sm:p-3 shadow-[var(--shadow-lift)] ${
             isTextSlidesActive && totalSlides > 1 ? "bottom-32 sm:bottom-20" : "bottom-[4.75rem] sm:bottom-5"
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            {allowHighlights && (
+            {allowHighlights && !pdfUrl && (
               <div className="flex items-center gap-1.5">
                 {INK_OPTIONS.map((opt) => (
                   <button
@@ -2832,7 +2715,7 @@ export function ReaderWorkspace({
                 <span>Define</span>
               </button>
 
-              {allowHighlights && (
+              {allowHighlights && !pdfUrl && (
                 <button
                   type="button"
                   onClick={() => setEditingNoteFor(selectionState.paragraphIndex)}
@@ -2920,6 +2803,7 @@ export function ReaderWorkspace({
             </div>
           )}
         </div>
+        </>
       )}
 
       {/* Responsive Reader Tool Dock: anchored footer bar on mobile, fixed right vertical panel on sm+ */}
@@ -2966,31 +2850,6 @@ export function ReaderWorkspace({
                 {stickyBands.length}
               </span>
             )}
-          </button>
-        )}
-
-        {pdfUrl && (
-          <button
-            type="button"
-            onClick={() => handleSwitchPdfMode(pdfMode === "canvas" ? "text" : "canvas")}
-            aria-pressed={pdfMode === "canvas"}
-            aria-label={
-              pdfMode === "canvas"
-                ? "Switch to extracted text view"
-                : "Switch to PDF page view"
-            }
-            title={
-              pdfMode === "canvas"
-                ? "PDF Pages active · Switch to Text View"
-                : "Text View active · Switch to PDF Pages"
-            }
-            className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] transition-colors ${
-              pdfMode === "canvas"
-                ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                : "text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
-            }`}
-          >
-            <FileText className="h-[18px] w-[18px]" strokeWidth={1.75} />
           </button>
         )}
 
@@ -3099,6 +2958,23 @@ export function ReaderWorkspace({
         >
           <Search className="h-[18px] w-[18px]" strokeWidth={1.75} />
         </button>
+
+        {!pdfUrl && (
+          <button
+            type="button"
+            onClick={() => toggleTool("font")}
+            aria-expanded={activeTool === "font"}
+            aria-label={`Text size (${readerFontSize}px)`}
+            title={`Text size (${readerFontSize}px)`}
+            className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] transition-colors ${
+              activeTool === "font"
+                ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                : "text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+            }`}
+          >
+            <Type className="h-[18px] w-[18px]" strokeWidth={1.75} />
+          </button>
+        )}
 
         <button
           type="button"
@@ -3288,7 +3164,13 @@ export function ReaderWorkspace({
       {activeTool &&
         (activeTool !== "bands" || allowStickyBands) &&
         (activeTool !== "notes" || allowHighlights) && (
-        <aside
+        <>
+          <div
+            className="fixed inset-0 z-30"
+            onClick={closeToolPanel}
+            aria-hidden="true"
+          />
+          <aside
           aria-label={
             activeTool === "toc"
               ? "Table of contents"
@@ -3296,6 +3178,8 @@ export function ReaderWorkspace({
               ? "Search in book"
               : activeTool === "speech"
               ? "Read aloud controls"
+              : activeTool === "font"
+              ? "Text size controls"
               : activeTool === "bands"
               ? "Sticky bands"
               : "Margin notes"
@@ -3310,6 +3194,8 @@ export function ReaderWorkspace({
                 ? "Search in Book"
                 : activeTool === "speech"
                 ? "Read Aloud"
+                : activeTool === "font"
+                ? "Text Size"
                 : activeTool === "bands"
                 ? `Sticky Bands (${stickyBands.length})`
                 : `Margin Notes (${highlights.length})`}
@@ -3325,6 +3211,66 @@ export function ReaderWorkspace({
           </div>
 
           {showContentsRail && activeTool === "toc" && renderTocList(closeToolPanel)}
+
+          {activeTool === "font" && (
+            <div className="space-y-2.5">
+              <div className="space-y-2 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-2.5">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => updateReaderFontSize(readerFontSize - 1)}
+                    disabled={readerFontSize <= 12}
+                    aria-label="Decrease text size"
+                    className="inline-flex h-7 w-8 shrink-0 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
+                  >
+                    A−
+                  </button>
+                  <input
+                    type="range"
+                    min={12}
+                    max={26}
+                    step={1}
+                    value={readerFontSize}
+                    onChange={(e) => updateReaderFontSize(Number(e.target.value))}
+                    aria-label="Font size slider"
+                    className="h-1.5 min-w-0 flex-1 cursor-pointer accent-[var(--accent)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => updateReaderFontSize(readerFontSize + 1)}
+                    disabled={readerFontSize >= 26}
+                    aria-label="Increase text size"
+                    className="inline-flex h-7 w-8 shrink-0 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
+                  >
+                    A+
+                  </button>
+                  <span className="min-w-[2.6rem] text-right font-mono text-[11px] font-semibold text-[var(--text)] tabular-nums">
+                    {readerFontSize}px
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-5 gap-1">
+                  {FONT_SIZE_PRESETS.map((preset) => {
+                    const activePreset = readerFontSize === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => updateReaderFontSize(preset)}
+                        className={`rounded-[6px] border py-1 font-mono text-[10px] font-semibold transition-colors ${
+                          activePreset
+                            ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
+                            : "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                        }`}
+                      >
+                        {preset}px
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
 
           {activeTool === "bands" && (
             <div className="space-y-3.5">
@@ -3554,18 +3500,9 @@ export function ReaderWorkspace({
 
           {activeTool === "search" && (
             <div className="space-y-3">
-              {pdfUrl && pdfMode === "canvas" ? (
+              {pdfUrl ? (
                 <div className="rounded-[10px] border border-dashed border-[var(--border)] bg-[var(--surface-2)] p-3.5 text-xs text-[var(--muted)]">
-                  <p>Text search works on extracted paragraphs &amp; highlights.</p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleSwitchPdfMode("text");
-                    }}
-                    className="mt-2.5 inline-flex min-h-[36px] items-center rounded-[8px] bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-fg)]"
-                  >
-                    Switch to Text &amp; Highlights
-                  </button>
+                  <p>Text search is available for EPUB and TXT books.</p>
                 </div>
               ) : (
                 <>
@@ -3631,66 +3568,13 @@ export function ReaderWorkspace({
           )}
 
           {activeTool === "speech" && (
-            <div className="space-y-3.5">
-              {pdfUrl && pdfMode === "canvas" ? (
-                <div className="rounded-[12px] border border-dashed border-[var(--border)] bg-[var(--surface-2)] p-3.5 text-xs text-[var(--muted)] space-y-2.5">
-                  <p>Read Aloud reads extracted text on the page. Switch to Text View to listen cleanly.</p>
-                  <button
-                    type="button"
-                    onClick={() => void handleSwitchPdfMode("text")}
-                    className="inline-flex min-h-[36px] items-center rounded-[8px] bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-fg)]"
-                  >
-                    Switch to Text View
-                  </button>
+            <div className="space-y-1.5">
+              {pdfUrl ? (
+                <div className="rounded-[12px] border border-dashed border-[var(--border)] bg-[var(--surface-2)] p-3 text-xs text-[var(--muted)]">
+                  <p>Read Aloud is available for EPUB and TXT books.</p>
                 </div>
               ) : (
                 <>
-                  {/* Status + Sentence Snippet */}
-                  <div className="rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wider text-[var(--text)]">
-                        <span
-                          className={`h-2 w-2 rounded-full ${
-                            speechStatus === "playing"
-                              ? "bg-[var(--accent-emerald)] animate-pulse"
-                              : speechStatus === "paused"
-                                ? "bg-[#D97706]"
-                                : "bg-[var(--muted)]/50"
-                          }`}
-                        />
-                        {speechStatus === "playing"
-                          ? "Speaking"
-                          : speechStatus === "paused"
-                            ? "Paused"
-                            : "Ready"}
-                      </span>
-                      <span className="font-mono text-[var(--muted)] tabular-nums">
-                        {speechChunks.length > 0
-                          ? `Sentence ${speechChunkIndex + 1} / ${speechChunks.length}`
-                          : isTextSlidesActive
-                            ? `Slide ${safeSlideIndex + 1} / ${totalSlides}`
-                            : "Scroll reading"}
-                      </span>
-                    </div>
-
-                    {speechChunks.length > 0 && (
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border)]">
-                        <div
-                          className="h-full rounded-full bg-[var(--accent)] transition-all duration-200"
-                          style={{
-                            width: `${Math.round(((speechChunkIndex + 1) / speechChunks.length) * 100)}%`,
-                          }}
-                        />
-                      </div>
-                    )}
-
-                    <p className="line-clamp-2 font-serif text-xs italic leading-relaxed text-[var(--muted)]">
-                      {speechChunks[speechChunkIndex]?.text
-                        ? `“${speechChunks[speechChunkIndex].text}”`
-                        : "Press Read This Page to start listening from your current spot."}
-                    </p>
-                  </div>
-
                   {/* Playback Transport */}
                   <div className="flex items-center gap-1.5">
                     <button
@@ -3699,9 +3583,9 @@ export function ReaderWorkspace({
                       disabled={speechStatus === "idle" || speechChunkIndex <= 0}
                       aria-label="Previous sentence"
                       title="Previous sentence"
-                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
                     >
-                      <SkipBack className="h-4 w-4" strokeWidth={1.85} />
+                      <SkipBack className="h-3.5 w-3.5" strokeWidth={1.85} />
                     </button>
 
                     <button
@@ -3715,21 +3599,21 @@ export function ReaderWorkspace({
                           startSpeech();
                         }
                       }}
-                      className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-2 rounded-[10px] bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
+                      className="inline-flex min-h-[34px] flex-1 items-center justify-center gap-1.5 rounded-[8px] bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
                     >
                       {speechStatus === "playing" ? (
                         <>
-                          <Pause className="h-4 w-4" strokeWidth={2} />
+                          <Pause className="h-3.5 w-3.5" strokeWidth={2} />
                           <span>Pause</span>
                         </>
                       ) : speechStatus === "paused" ? (
                         <>
-                          <Play className="h-4 w-4" strokeWidth={2} />
+                          <Play className="h-3.5 w-3.5" strokeWidth={2} />
                           <span>Resume</span>
                         </>
                       ) : (
                         <>
-                          <Play className="h-4 w-4" strokeWidth={2} />
+                          <Play className="h-3.5 w-3.5" strokeWidth={2} />
                           <span>Read This Page</span>
                         </>
                       )}
@@ -3741,9 +3625,9 @@ export function ReaderWorkspace({
                       disabled={speechStatus === "idle"}
                       aria-label="Stop reading aloud"
                       title="Stop"
-                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--danger-border)] hover:text-[var(--danger-text)] disabled:opacity-40"
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--danger-border)] hover:text-[var(--danger-text)] disabled:opacity-40"
                     >
-                      <Square className="h-3.5 w-3.5 fill-current" strokeWidth={1.85} />
+                      <Square className="h-3 w-3 fill-current" strokeWidth={1.85} />
                     </button>
 
                     <button
@@ -3754,29 +3638,26 @@ export function ReaderWorkspace({
                       }
                       aria-label="Next sentence"
                       title="Next sentence"
-                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
                     >
-                      <SkipForward className="h-4 w-4" strokeWidth={1.85} />
+                      <SkipForward className="h-3.5 w-3.5" strokeWidth={1.85} />
                     </button>
                   </div>
 
                   {/* Speed Controls */}
-                  <div className="space-y-2 rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-                        Reading Speed
-                      </span>
-                      <div className="flex items-center gap-1">
+                  <div className="space-y-1.5 rounded-[9px] border border-[var(--border)] bg-[var(--surface-2)] p-2">
+                    <div className="flex items-center gap-2">
+                      <div className="flex shrink-0 items-center gap-1">
                         <button
                           type="button"
                           onClick={() => updateSpeechRate(speechRate - 0.1)}
                           disabled={speechRate <= 0.5}
                           aria-label="Decrease reading speed"
-                          className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-xs font-bold text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
+                          className="inline-flex h-5 w-5 items-center justify-center rounded-[5px] border border-[var(--border)] bg-[var(--surface)] text-[11px] font-bold text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
                         >
                           −
                         </button>
-                        <span className="min-w-[3.1rem] text-center font-mono text-xs font-semibold text-[var(--text)] tabular-nums">
+                        <span className="min-w-[2.6rem] text-center font-mono text-[11px] font-semibold text-[var(--text)] tabular-nums">
                           {formatSpeechRate(speechRate)}
                         </span>
                         <button
@@ -3784,23 +3665,22 @@ export function ReaderWorkspace({
                           onClick={() => updateSpeechRate(speechRate + 0.1)}
                           disabled={speechRate >= 2}
                           aria-label="Increase reading speed"
-                          className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-xs font-bold text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
+                          className="inline-flex h-5 w-5 items-center justify-center rounded-[5px] border border-[var(--border)] bg-[var(--surface)] text-[11px] font-bold text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
                         >
                           +
                         </button>
                       </div>
+                      <input
+                        type="range"
+                        min={0.5}
+                        max={2}
+                        step={0.05}
+                        value={speechRate}
+                        onChange={(e) => updateSpeechRate(Number(e.target.value))}
+                        aria-label="Reading speed slider"
+                        className="h-1 min-w-0 flex-1 cursor-pointer accent-[var(--accent)]"
+                      />
                     </div>
-
-                    <input
-                      type="range"
-                      min={0.5}
-                      max={2}
-                      step={0.05}
-                      value={speechRate}
-                      onChange={(e) => updateSpeechRate(Number(e.target.value))}
-                      aria-label="Reading speed slider"
-                      className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
-                    />
 
                     <div className="grid grid-cols-5 gap-1">
                       {SPEECH_SPEED_PRESETS.map((preset) => {
@@ -3810,7 +3690,7 @@ export function ReaderWorkspace({
                             key={preset}
                             type="button"
                             onClick={() => updateSpeechRate(preset)}
-                            className={`rounded-[7px] border py-1 font-mono text-[11px] font-semibold transition-colors ${
+                            className={`rounded-[5px] border py-0.5 font-mono text-[10px] font-semibold transition-colors ${
                               activePreset
                                 ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
                                 : "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
@@ -3823,43 +3703,112 @@ export function ReaderWorkspace({
                     </div>
                   </div>
 
-                  {/* Auto-turn & Voice */}
-                  <div className="space-y-2.5 text-xs">
-                    {isTextSlidesActive && (
-                      <label className="flex cursor-pointer items-center justify-between gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2">
-                        <span className="font-medium text-[var(--text)]">
-                          Auto-turn to next slide
-                        </span>
-                        <input
-                          type="checkbox"
-                          checked={speechAutoTurn}
-                          onChange={toggleSpeechAutoTurn}
-                          className="h-4 w-4 cursor-pointer accent-[var(--accent)]"
-                        />
-                      </label>
-                    )}
+                  {/* Voice & Auto-turn on one compact row */}
+                  {(speechVoices.length > 0 || isTextSlidesActive) && (
+                    <div className="relative space-y-1 text-xs">
+                      <div className="flex items-center gap-1.5">
+                        {speechVoices.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setVoiceMenuOpen((v) => !v)}
+                            aria-expanded={voiceMenuOpen}
+                            aria-label="Select reading voice"
+                            className="flex min-h-[30px] min-w-0 flex-1 items-center justify-between gap-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-left text-[11px] text-[var(--text)] hover:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+                          >
+                            <span className="truncate">
+                              {(() => {
+                                const current = speechVoices.find((v) => v.voiceURI === speechVoiceURI);
+                                if (!current) return "Default voice";
+                                const shortName = current.name
+                                  .replace(/^Microsoft\s+/i, "")
+                                  .replace(/\s*-\s*.*$/, "")
+                                  .trim();
+                                return `${shortName} (${current.lang})`;
+                              })()}
+                            </span>
+                            <ChevronDown
+                              className={`h-3 w-3 shrink-0 text-[var(--muted)] transition-transform ${
+                                voiceMenuOpen ? "rotate-180" : ""
+                              }`}
+                            />
+                          </button>
+                        )}
 
-                    {speechVoices.length > 0 && (
-                      <label className="block space-y-1">
-                        <span className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-                          Voice
-                        </span>
-                        <select
-                          value={speechVoiceURI}
-                          onChange={(e) => updateSpeechVoice(e.target.value)}
-                          aria-label="Select reading voice"
-                          className="min-h-[36px] w-full rounded-[9px] border border-[var(--border)] bg-[var(--bg)] px-2.5 text-xs text-[var(--text)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+                        {isTextSlidesActive && (
+                          <label className="flex min-h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1">
+                            <input
+                              type="checkbox"
+                              checked={speechAutoTurn}
+                              onChange={toggleSpeechAutoTurn}
+                              className="h-3.5 w-3.5 cursor-pointer accent-[var(--accent)]"
+                            />
+                            <span className="text-[11px] font-medium text-[var(--text)]">
+                              Auto-turn
+                            </span>
+                          </label>
+                        )}
+                      </div>
+
+                      {voiceMenuOpen && speechVoices.length > 0 && (
+                        <div
+                          role="listbox"
+                          aria-label="Available reading voices"
+                          className="max-h-36 w-full overflow-y-auto rounded-[8px] border border-[var(--border)] bg-[var(--bg)] p-1 shadow-[var(--shadow-paper)]"
                         >
-                          <option value="">Default system voice</option>
-                          {speechVoices.map((v) => (
-                            <option key={v.voiceURI} value={v.voiceURI}>
-                              {v.name} ({v.lang})
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-                  </div>
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={speechVoiceURI === ""}
+                            onClick={() => {
+                              updateSpeechVoice("");
+                              setVoiceMenuOpen(false);
+                            }}
+                            className={`flex w-full items-center justify-between gap-2 rounded-[6px] px-2 py-1 text-left text-[11px] transition-colors ${
+                              speechVoiceURI === ""
+                                ? "bg-[var(--accent)] font-semibold text-[var(--accent-fg)]"
+                                : "text-[var(--text)] hover:bg-[var(--surface-2)]"
+                            }`}
+                          >
+                            <span className="truncate">Default voice</span>
+                            {speechVoiceURI === "" && <Check className="h-3 w-3 shrink-0" />}
+                          </button>
+                          {speechVoices.map((v) => {
+                            const selected = speechVoiceURI === v.voiceURI;
+                            const shortName = v.name
+                              .replace(/^Microsoft\s+/i, "")
+                              .replace(/\s*-\s*.*$/, "")
+                              .trim();
+                            return (
+                              <button
+                                key={v.voiceURI}
+                                type="button"
+                                role="option"
+                                aria-selected={selected}
+                                onClick={() => {
+                                  updateSpeechVoice(v.voiceURI);
+                                  setVoiceMenuOpen(false);
+                                }}
+                                className={`flex w-full items-center justify-between gap-2 rounded-[6px] px-2 py-1 text-left text-[11px] transition-colors ${
+                                  selected
+                                    ? "bg-[var(--accent)] font-semibold text-[var(--accent-fg)]"
+                                    : "text-[var(--text)] hover:bg-[var(--surface-2)]"
+                                }`}
+                              >
+                                <span className="truncate">{shortName}</span>
+                                <span
+                                  className={`shrink-0 font-mono text-[10px] ${
+                                    selected ? "text-[var(--accent-fg)]/85" : "text-[var(--muted)]"
+                                  }`}
+                                >
+                                  {v.lang}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </>
               )}
             </div>
@@ -3926,11 +3875,18 @@ export function ReaderWorkspace({
             </div>
           )}
         </aside>
+        </>
       )}
 
       {vocabDef && (
-        <div
-          role="dialog"
+        <>
+          <div
+            className="fixed inset-0 z-40"
+            onClick={() => setVocabDef(null)}
+            aria-hidden="true"
+          />
+          <div
+            role="dialog"
           aria-label="Word meaning"
           className="fixed bottom-28 sm:bottom-24 left-1/2 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow-lift)]"
         >
@@ -3960,6 +3916,7 @@ export function ReaderWorkspace({
             Save to Vocabulary
           </button>
         </div>
+        </>
       )}
 
       <ConfirmDialog

@@ -35,14 +35,12 @@ export function BillingContentInline({
   const guestUsedBytes = getGuestUsedStorageBytes(libSnap.books, libSnap.trash);
   const usedBytes = user ? user.usedStorageBytes : guestUsedBytes;
   const maxBytes = user ? user.maxStorageBytes : 100 * 1024 * 1024;
-  const [coupon, setCoupon] = useState("");
-  const [discountApplied, setDiscountApplied] = useState(false);
   const [copiedRef, setCopiedRef] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<BillingPlanId | null>(null);
   const [inlineAuthPlan, setInlineAuthPlan] = useState<BillingPlanId | null>(null);
 
-  const { inr: monthlyInr, usd: monthlyUsd } = getPlanDisplayPrice("monthly", discountApplied);
-  const { inr: sixMonthInr, usd: sixMonthUsd } = getPlanDisplayPrice("six_month", discountApplied);
+  const { inr: monthlyInr, usd: monthlyUsd } = getPlanDisplayPrice("monthly", false);
+  const { inr: sixMonthInr, usd: sixMonthUsd } = getPlanDisplayPrice("six_month", false);
 
   const activeCheckoutPlan = selectedPlan ?? (user ? initialPlan : null);
 
@@ -72,27 +70,8 @@ export function BillingContentInline({
             Billing &amp; Plan
           </h1>
           <p className="mt-1 text-[13px] sm:text-[14px] text-[var(--muted)]">
-            Free forever at ₹0 ($0) for 100 MB. Upgrade to ₹99 ($1.29)/month or save with ₹499
-            ($5.99) for 6 months.
+            Try every feature free for 7 days with a 100 MB starter vault. Continue with Membership for 5 GB storage at ₹99 ($1.29)/month or ₹499 ($5.99) for 6 months.
           </p>
-        </div>
-
-        <div className="flex w-full sm:w-auto flex-wrap items-center gap-2">
-          <input
-            type="text"
-            value={coupon}
-            onChange={(e) => setCoupon(e.target.value)}
-            placeholder="Student code (STUDENT20)"
-            aria-label="Student discount code"
-            className="min-h-[40px] flex-1 min-w-[160px] sm:flex-none sm:w-48 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-3 text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
-          />
-          <button
-            type="button"
-            onClick={() => setDiscountApplied(coupon.trim().toUpperCase() === "STUDENT20")}
-            className="shadow-classic-card min-h-[40px] cursor-pointer rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)]"
-          >
-            {discountApplied ? "20% Off Applied" : "Apply Code"}
-          </button>
         </div>
       </div>
 
@@ -146,24 +125,25 @@ export function BillingContentInline({
 
       {/* Three Plan Cards: Free Forever, Monthly, 6 Months */}
       <div className="grid gap-4 sm:gap-6 md:grid-cols-2 xl:grid-cols-3 items-stretch">
-        {/* Card 1: Free Forever */}
+        {/* Card 1: 7-Day Free Trial */}
         <div className="shadow-classic-card hover-lift flex flex-col justify-between rounded-[18px] sm:rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-7">
           <div>
             <span className="inline-flex rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--accent)]">
-              Current Plan
+              {user?.trialExpired ? "Trial Ended" : user?.isTrialActive ? "Active Trial" : "7-Day Trial"}
             </span>
             <h2 className="mt-2.5 sm:mt-3 font-serif text-xl sm:text-2xl font-semibold text-[var(--text)]">
-              Free Forever
+              7-Day Free Trial
             </h2>
             <p className="mt-1.5 sm:mt-2 font-serif text-2xl sm:text-3xl font-bold text-[var(--text)]">
-              ₹0 <span className="text-sm font-normal text-[var(--muted)]">($0) / forever</span>
+              ₹0 <span className="text-sm font-normal text-[var(--muted)]">($0) / 7 days</span>
             </p>
             <ul className="mt-5 space-y-2.5 text-sm text-[var(--muted)]">
               {[
-                "Free forever — no credit card required",
-                "100 MB private cloud storage (files up to 25 MB)",
-                "3D oak bookcase, Silk Ribbon & reading modes",
-                "Search, Contents, Dictionary, Read Aloud & Goals",
+                "Full access to all reading features for 7 days",
+                "100 MB private cloud storage (up to 25 MB per file)",
+                "Clean reading across PDF, EPUB, and TXT",
+                "Audio reading, search, and reading progress sync",
+                "No credit card required",
               ].map((item) => (
                 <li key={item} className="flex items-start gap-2.5">
                   <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
@@ -174,7 +154,9 @@ export function BillingContentInline({
           </div>
 
           <div className="mt-6 rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3 text-xs text-[var(--muted)]">
-            Free vault active · {formatBytes(usedBytes)} of {formatBytes(maxBytes)} used
+            {user?.trialExpired
+              ? `Trial ended · ${formatBytes(usedBytes)} stored safely. Upgrade to continue.`
+              : `Trial vault active · ${formatBytes(usedBytes)} of ${formatBytes(maxBytes)} used`}
           </div>
         </div>
 
@@ -191,17 +173,12 @@ export function BillingContentInline({
                 (${monthlyUsd}) / month
               </span>
             </p>
-            {discountApplied && (
-              <p className="mt-1 text-xs font-semibold text-[var(--accent)]">
-                20% student discount applied (STUDENT20)
-              </p>
-            )}
             <ul className="mt-5 space-y-2.5 text-sm text-[var(--muted)]">
               {[
-                "5 GB private book storage (files up to 50 MB)",
-                "Everything in Just Read unlocked at scale",
-                "Google & Email multi-device vault sync",
-                "18-ink notes, sticky bands & flashcards (Study Desk · Soon)",
+                "5 GB private cloud storage (up to 50 MB per file)",
+                "Uninterrupted access after your 7-day trial",
+                "Seamless sync across all your devices",
+                "Automatic access to new features & study tools as they launch",
               ].map((item) => (
                 <li key={item} className="flex items-start gap-2.5">
                   <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
@@ -251,10 +228,10 @@ export function BillingContentInline({
 
             <ul className="mt-5 space-y-2.5 text-sm text-[#DCE4DF]">
               {[
-                "5 GB private book storage (files up to 50 MB)",
-                "Everything in Just Read unlocked at scale",
-                "Google & Email multi-device vault sync",
-                "Anki, Notion, Obsidian & Kindle tools (Study Desk · Soon)",
+                "Everything in Monthly for 6 full months",
+                "5 GB private cloud storage (up to 50 MB per file)",
+                "One simple payment — no monthly renewals",
+                "Automatic access to all upcoming updates & tools",
               ].map((item) => (
                 <li key={item} className="flex items-start gap-2.5">
                   <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#D4A359]" />
@@ -304,8 +281,8 @@ export function BillingContentInline({
       <BillingCheckoutDialog
         open={activeCheckoutPlan !== null && Boolean(user)}
         planId={activeCheckoutPlan}
-        couponCode={coupon}
-        discountApplied={discountApplied}
+        couponCode=""
+        discountApplied={false}
         user={user}
         returnPathAfterReauth={`/dashboard?section=billing&plan=${activeCheckoutPlan ?? "monthly"}`}
         onClose={() => {

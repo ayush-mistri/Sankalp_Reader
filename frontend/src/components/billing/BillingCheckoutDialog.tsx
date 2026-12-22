@@ -3,9 +3,67 @@
 import { CheckCircle2, Lock, ShieldCheck, X } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 import { UserAvatar } from "@/components/auth/UserAvatar";
-import { ApiError, apiFetch } from "@/lib/api";
+import { ApiError, apiFetch, updateAuthUser } from "@/lib/api";
 import { BILLING_PLANS, getPlanDisplayPrice } from "@/lib/billingPlans";
-import type { BillingPlanId, CheckoutIntentResponse, UserProfile } from "@/lib/types";
+import { useScrollLock } from "@/lib/useScrollLock";
+import type {
+  BillingPlanId,
+  CheckoutIntentResponse,
+  UserProfile,
+  VerifyRazorpayPaymentResponse,
+} from "@/lib/types";
+
+interface RazorpaySuccessPayload {
+  razorpay_payment_id: string;
+  razorpay_order_id: string;
+  razorpay_signature: string;
+}
+
+interface RazorpayCheckoutInstance {
+  open: () => void;
+}
+
+interface RazorpayConstructor {
+  new (options: {
+    key: string;
+    amount: number;
+    currency: string;
+    name: string;
+    description: string;
+    order_id: string;
+    prefill?: { name?: string; email?: string };
+    theme?: { color?: string };
+    handler: (response: RazorpaySuccessPayload) => void;
+    modal?: { ondismiss?: () => void };
+  }): RazorpayCheckoutInstance;
+}
+
+declare global {
+  interface Window {
+    Razorpay?: RazorpayConstructor;
+  }
+}
+
+let razorpayScriptPromise: Promise<boolean> | null = null;
+
+function loadRazorpayScript(): Promise<boolean> {
+  if (typeof window === "undefined") return Promise.resolve(false);
+  if (window.Razorpay) return Promise.resolve(true);
+  if (!razorpayScriptPromise) {
+    razorpayScriptPromise = new Promise((resolve) => {
+      const script = document.createElement("script");
+      script.src = "https://checkout.razorpay.com/v1/checkout.js";
+      script.async = true;
+      script.onload = () => resolve(Boolean(window.Razorpay));
+      script.onerror = () => {
+        razorpayScriptPromise = null;
+        resolve(false);
+      };
+      document.body.appendChild(script);
+    });
+  }
+  return razorpayScriptPromise;
+}
 
 interface BillingCheckoutDialogProps {
   open: boolean;
@@ -28,6 +86,7 @@ export function BillingCheckoutDialog({
   onClose,
   onRequireLogin,
 }: BillingCheckoutDialogProps) {
+  useScrollLock(open);
   if (!open || !planId || !user) return null;
 
   return (
@@ -71,8 +130,10 @@ function BillingCheckoutDialogInner({
   } | null>(null);
   const [verificationPassword, setVerificationPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [verifyingPayment, setVerifyingPayment] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [orderResult, setOrderResult] = useState<CheckoutIntentResponse | null>(null);
+  const [verifiedResult, setVerifiedResult] = useState<VerifyRazorpayPaymentResponse | null>(null);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -81,6 +142,79 @@ function BillingCheckoutDialogInner({
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
+
+  async function openRazorpayCheckout(order: CheckoutIntentResponse) {
+    if (!order.razorpayKeyId || !order.razorpayOrderId) {
+      setError("Razorpay order details are missing. Please try again.");
+      return;
+    }
+
+    setError(null);
+    const loaded = await loadRazorpayScript();
+    if (!loaded || !window.Razorpay) {
+      setError("Could not load Razorpay Checkout. Check your internet connection and try again.");
+      return;
+    }
+
+    const rzp = new window.Razorpay({
+      key: order.razorpayKeyId,
+      amount: order.amountPaise ?? order.amountInr * 100,
+      currency: order.currency || "INR",
+      name: "Sankalp Reader",
+      description: `${plan.title} Membership`,
+      order_id: order.razorpayOrderId,
+      prefill: {
+        name: order.boundName || user.fullName,
+        email: order.boundEmail || user.email,
+      },
+      theme: { color: "#14804A" },
+      handler: async (rzpResponse) => {
+        setVerifyingPayment(true);
+        setError(null);
+        try {
+          const verified = await apiFetch<VerifyRazorpayPaymentResponse>(
+            "/api/billing/razorpay/verify",
+            {
+              method: "POST",
+              body: JSON.stringify({
+                orderId: order.orderId,
+                razorpayOrderId: rzpResponse.razorpay_order_id,
+                razorpayPaymentId: rzpResponse.razorpay_payment_id,
+                razorpaySignature: rzpResponse.razorpay_signature,
+              }),
+            }
+          );
+          try {
+            const freshProfile = await apiFetch<UserProfile>("/api/auth/me");
+            updateAuthUser(freshProfile);
+          } catch {
+            updateAuthUser({
+              plan: verified.plan || "Premium",
+              maxStorageBytes: 5 * 1024 * 1024 * 1024,
+              maxFileSizeBytes: 50 * 1024 * 1024,
+              isTrialActive: false,
+              trialExpired: false,
+            });
+          }
+          setVerifiedResult(verified);
+        } catch (err) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Payment succeeded, but verification failed. Please contact support with your payment ID."
+          );
+        } finally {
+          setVerifyingPayment(false);
+        }
+      },
+      modal: {
+        ondismiss: () => {
+          setError("Payment cancelled. Click Pay with Razorpay whenever you're ready.");
+        },
+      },
+    });
+    rzp.open();
+  }
 
   async function handleSubmitCheckout(e: FormEvent) {
     e.preventDefault();
@@ -103,6 +237,9 @@ function BillingCheckoutDialogInner({
       });
       setOrderResult(result);
       setNeedsReauth(null);
+      if (result.gatewayConfigured && result.razorpayOrderId && result.razorpayKeyId) {
+        await openRazorpayCheckout(result);
+      }
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.code === "SESSION_CONFLICT" || err.status === 401 && err.code !== "REAUTH_REQUIRED") {
@@ -166,7 +303,45 @@ function BillingCheckoutDialogInner({
           </button>
         </div>
 
-        {orderResult ? (
+        {verifiedResult ? (
+          <div className="mt-5 space-y-4">
+            <div className="rounded-[14px] border border-[var(--accent)]/40 bg-[var(--surface-2)] p-4 space-y-2.5">
+              <div className="flex items-center gap-2 text-[var(--accent)]">
+                <CheckCircle2 className="h-5 w-5 shrink-0" />
+                <p className="text-sm font-semibold text-[var(--text)]">
+                  Payment confirmed &amp; Membership active
+                </p>
+              </div>
+              <p className="text-xs leading-relaxed text-[var(--muted)]">{verifiedResult.message}</p>
+              <div className="space-y-1 border-t border-[var(--border)] pt-2.5 text-xs">
+                <p className="flex justify-between gap-2">
+                  <span className="text-[var(--muted)]">Active plan</span>
+                  <span className="font-semibold text-[var(--accent)]">{verifiedResult.plan}</span>
+                </p>
+                <p className="flex justify-between gap-2">
+                  <span className="text-[var(--muted)]">Razorpay payment ID</span>
+                  <span className="font-mono text-[11px] text-[var(--text)]">
+                    {verifiedResult.paymentId}
+                  </span>
+                </p>
+                <p className="flex justify-between gap-2">
+                  <span className="text-[var(--muted)]">Order ref</span>
+                  <span className="font-mono text-[11px] text-[var(--muted)]">
+                    {verifiedResult.orderId.slice(0, 12)}…
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[42px] w-full cursor-pointer rounded-[10px] bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
+            >
+              Done
+            </button>
+          </div>
+        ) : orderResult ? (
           <div className="mt-5 space-y-4">
             <div className="rounded-[14px] border border-[var(--accent)]/40 bg-[var(--surface-2)] p-4 space-y-2.5">
               <div className="flex items-center gap-2 text-[var(--accent)]">
@@ -184,7 +359,7 @@ function BillingCheckoutDialogInner({
                 <p className="flex justify-between gap-2">
                   <span className="text-[var(--muted)]">Total due</span>
                   <span className="font-semibold text-[var(--text)]">
-                    ${orderResult.amountUsd} (₹{orderResult.amountInr})
+                    ₹{orderResult.amountInr} (${orderResult.amountUsd})
                   </span>
                 </p>
                 <p className="flex justify-between gap-2">
@@ -200,13 +375,35 @@ function BillingCheckoutDialogInner({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-[42px] w-full cursor-pointer rounded-[10px] bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
-            >
-              Done
-            </button>
+            {error && (
+              <p
+                role="alert"
+                className="rounded-[10px] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3.5 py-2 text-xs text-[var(--danger-text)]"
+              >
+                {error}
+              </p>
+            )}
+
+            {orderResult.gatewayConfigured && orderResult.razorpayOrderId && orderResult.razorpayKeyId ? (
+              <button
+                type="button"
+                disabled={verifyingPayment}
+                onClick={() => void openRazorpayCheckout(orderResult)}
+                className="min-h-[44px] w-full cursor-pointer rounded-[10px] bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
+              >
+                {verifyingPayment
+                  ? "Verifying Razorpay payment..."
+                  : `Pay ₹${orderResult.amountInr} with Razorpay`}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[42px] w-full cursor-pointer rounded-[10px] bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
+              >
+                Done
+              </button>
+            )}
           </div>
         ) : (
           <form onSubmit={handleSubmitCheckout} className="mt-5 space-y-4">

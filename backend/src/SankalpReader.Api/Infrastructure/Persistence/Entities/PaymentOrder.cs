@@ -12,6 +12,10 @@ public sealed class PaymentOrder
     public string? CouponCode { get; set; }
     public string PayerEmail { get; set; } = string.Empty;
     public string Status { get; set; } = "OrderVerifiedAwaitingGateway";
+    public string? GatewayOrderId { get; set; }
+    public string? GatewayPaymentId { get; set; }
+    public string? GatewaySignature { get; set; }
+    public DateTimeOffset? PaidAtUtc { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
 

@@ -2,8 +2,18 @@
 
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { WoodBookcaseShelf, type LibraryBook } from "@/components/library/BookshelfSpines";
-import { INITIAL_DEMO_BOOKS } from "@/lib/localBookStore";
+import { apiFetch } from "@/lib/api";
+import {
+  getLibrarySnapshot,
+  getServerLibrarySnapshot,
+  INITIAL_DEMO_BOOKS,
+  subscribeLibrary,
+  syncCloudBooksToStore,
+} from "@/lib/localBookStore";
+import type { BookItem } from "@/lib/types";
+import { useAuthSession } from "@/lib/useAuthSession";
 
 const SHOWCASE_BOOKS: LibraryBook[] = INITIAL_DEMO_BOOKS.map((book, idx) => ({
   ...book,
@@ -13,6 +23,36 @@ const SHOWCASE_BOOKS: LibraryBook[] = INITIAL_DEMO_BOOKS.map((book, idx) => ({
 }));
 
 export function Shelf() {
+  const { user, checked } = useAuthSession();
+  const { books } = useSyncExternalStore(
+    subscribeLibrary,
+    getLibrarySnapshot,
+    getServerLibrarySnapshot
+  );
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    apiFetch<BookItem[]>("/api/books")
+      .then((cloudBooks) => {
+        if (active) syncCloudBooksToStore(cloudBooks);
+      })
+      .catch(() => {
+        // Ignore transient fetch errors on home page showcase
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
+  const displayedBooks = useMemo(() => {
+    if (!checked) return [];
+    if (!user) return SHOWCASE_BOOKS;
+    return [...books]
+      .sort((a, b) => (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0))
+      .slice(0, 5);
+  }, [checked, user, books]);
+
   return (
     <section id="shelf" className="py-6 sm:py-10">
       <div className="mx-auto w-full max-w-[1440px] px-3.5 sm:px-7 lg:px-10">
@@ -41,11 +81,15 @@ export function Shelf() {
           </div>
 
           <WoodBookcaseShelf
-            books={SHOWCASE_BOOKS}
-            isGuest
+            books={displayedBooks}
+            isGuest={!user}
             defaultPerRow={8}
             minShelves={1}
-            caption="Click any spine above to open the quick page preview dialog."
+            caption={
+              user && displayedBooks.length === 0
+                ? "Your recent 5 books will appear here once you upload a book in Library."
+                : "Click any spine above to open the quick page preview dialog."
+            }
           />
         </div>
       </div>

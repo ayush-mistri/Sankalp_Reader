@@ -12,8 +12,8 @@ export function FinalCta() {
             Your next book is one shelf away
           </h2>
           <p className="mt-2 max-w-md text-[15px] text-[#C5D1CA]">
-            Open your Reading Desk, browse the 3D oak bookcase, and upload your first PDF, EPUB, or
-            TXT in under a minute.
+            Open your Reading Desk, explore your library, and start reading your own books in under
+            a minute.
           </p>
 
           <Link

@@ -405,7 +405,38 @@ public sealed class AuthController : ControllerBase
                 .ThenInclude(u => u.ExternalLogins)
             .FirstOrDefaultAsync(rt => rt.TokenHash == tokenHash, cancellationToken);
 
-        if (existing is null || !existing.IsActive || existing.User.IsDeleted)
+        if (existing is null || existing.User.IsDeleted)
+        {
+            ClearRefreshCookie();
+            return Unauthorized(new { error = "Refresh token is invalid or expired." });
+        }
+
+        if (!string.IsNullOrEmpty(existing.ReplacedByTokenHash))
+        {
+            var nowRevoke = DateTimeOffset.UtcNow;
+            var familyTokens = await _db.RefreshTokens
+                .Where(rt => rt.UserId == existing.UserId && rt.RevokedAtUtc == null)
+                .ToListAsync(cancellationToken);
+
+            foreach (var tok in familyTokens)
+            {
+                tok.RevokedAtUtc = nowRevoke;
+            }
+
+            existing.User.ActiveSessionId = null;
+            existing.User.UpdatedAtUtc = nowRevoke;
+            await _db.SaveChangesAsync(cancellationToken);
+
+            _logger.LogWarning("Refresh token reuse detected for user {UserId}. Session invalidated.", existing.UserId);
+            ClearRefreshCookie();
+            return Unauthorized(new
+            {
+                code = "TOKEN_REUSE_DETECTED",
+                error = "Security alert: refresh token reuse detected. Please sign in again."
+            });
+        }
+
+        if (!existing.IsActive)
         {
             ClearRefreshCookie();
             return Unauthorized(new { error = "Refresh token is invalid or expired." });
@@ -585,7 +616,12 @@ public sealed class AuthController : ControllerBase
 
     private UserProfileDto ToProfileDto(User user)
     {
-        var limits = _planLimits.GetForPlan(user.Plan);
+        var isAdmin = _adminOptions.IsAdminEmail(user.Email);
+        var isPremium = string.Equals(user.Plan, "Premium", StringComparison.OrdinalIgnoreCase);
+        var trialEndsAt = user.CreatedAtUtc.AddDays(_planLimits.FreeTrialDays);
+        var isTrialActive = !isPremium && !isAdmin && DateTimeOffset.UtcNow <= trialEndsAt;
+        var trialExpired = !isPremium && !isAdmin && DateTimeOffset.UtcNow > trialEndsAt;
+        var limits = _planLimits.GetEffectiveLimits(user.Plan, user.CreatedAtUtc, isAdmin);
         var providers = user.ExternalLogins
             .Select(el => el.Provider)
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -606,7 +642,10 @@ public sealed class AuthController : ControllerBase
             user.AvatarUrl,
             user.LastLoginAtUtc,
             user.LastLoginUserAgent,
-            _adminOptions.IsAdminEmail(user.Email));
+            isAdmin,
+            trialEndsAt,
+            isTrialActive,
+            trialExpired);
     }
 
     private void SetRefreshCookie(string rawToken, DateTimeOffset expiresAtUtc)

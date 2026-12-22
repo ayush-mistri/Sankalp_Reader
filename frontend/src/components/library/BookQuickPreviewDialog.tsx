@@ -6,6 +6,7 @@ import {
   BookOpen,
   Bookmark,
   FileText,
+  FolderInput,
   Heart,
   Trash2,
   X,
@@ -54,6 +55,7 @@ interface BookQuickPreviewDialogProps {
   onOpenBook?: (bookId: string) => void;
   onDelete?: (book: PreviewableBook) => void;
   onToggleFavourite?: (bookId: string) => void;
+  onMoveToFolder?: (book: PreviewableBook) => void;
 }
 
 export function BookQuickPreviewDialog({
@@ -63,6 +65,7 @@ export function BookQuickPreviewDialog({
   onOpenBook,
   onDelete,
   onToggleFavourite,
+  onMoveToFolder,
 }: BookQuickPreviewDialogProps) {
   const router = useRouter();
   const titleId = useId();
@@ -189,7 +192,7 @@ export function BookQuickPreviewDialog({
     if (onOpenBook) {
       onOpenBook(targetId);
     } else {
-      router.push(`/reader/${encodeURIComponent(targetId)}`);
+      router.push(`/dashboard?tab=library&book=${encodeURIComponent(targetId)}`);
     }
   }
 
@@ -355,6 +358,22 @@ export function BookQuickPreviewDialog({
                   </button>
                 )}
 
+                {!isGuest && onMoveToFolder && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = activeBook;
+                      onClose();
+                      onMoveToFolder(target);
+                    }}
+                    aria-label={`Move or copy ${activeBook.title} to folder`}
+                    title="Move or copy to folder"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--accent)] transition hover:border-[var(--accent)]"
+                  >
+                    <FolderInput className="h-4 w-4" strokeWidth={1.75} />
+                  </button>
+                )}
+
                 {!isGuest && onDelete && (
                   <button
                     type="button"
@@ -395,7 +414,7 @@ export function BookQuickPreviewDialog({
                   </button>
                 ) : (
                   <Link
-                    href={`/reader/${encodeURIComponent(activeBook.id)}`}
+                    href={`/dashboard?tab=library&book=${encodeURIComponent(activeBook.id)}`}
                     autoFocus
                     onClick={onClose}
                     className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-[10px] bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] shadow-sm hover:bg-[var(--accent-hover)]"

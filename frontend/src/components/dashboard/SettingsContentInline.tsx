@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download, ShieldCheck, Trash2, User } from "lucide-react";
-import { FormEvent, useState, useSyncExternalStore } from "react";
+import { CheckCircle2, CreditCard, Crown, Download, ShieldCheck, Trash2, User } from "lucide-react";
+import { FormEvent, useEffect, useState, useSyncExternalStore } from "react";
 import { UserAvatar } from "@/components/auth/UserAvatar";
 import { StorageMeter } from "@/components/ui/StorageMeter";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { apiFetch, setAuthSession, updateAuthUser } from "@/lib/api";
+import { apiFetch, formatBytes, setAuthSession, updateAuthUser } from "@/lib/api";
 import {
   getGuestUsedStorageBytes,
   getLibrarySnapshot,
@@ -18,9 +18,13 @@ import { useAuthSession } from "@/lib/useAuthSession";
 import { WorkspaceModeSettingsCard } from "@/components/dashboard/WorkspaceModeSettings";
 
 export function SettingsContentInline({
+  view = "settings",
   onOpenAuth,
+  onOpenBilling,
 }: {
+  view?: "profile" | "settings";
   onOpenAuth?: (mode: "login" | "register") => void;
+  onOpenBilling?: () => void;
 }) {
   const router = useRouter();
   const { user, checked } = useAuthSession();
@@ -35,6 +39,32 @@ export function SettingsContentInline({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setNowMs(Date.now()), 0);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  const trialDaysLeft =
+    nowMs !== null && user?.isTrialActive && user.trialEndsAtUtc
+      ? Math.max(1, Math.ceil((new Date(user.trialEndsAtUtc).getTime() - nowMs) / 86400000))
+      : null;
+  const isPaidMember = Boolean(user && user.plan.trim().toLowerCase() !== "free");
+  const formattedLastSignIn = user?.lastLoginAtUtc
+    ? new Date(user.lastLoginAtUtc).toLocaleDateString(undefined, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : null;
+  const formattedTrialEnd = user?.trialEndsAtUtc
+    ? new Date(user.trialEndsAtUtc).toLocaleDateString(undefined, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : null;
 
   const loading = !checked;
   const fullName = editedName ?? user?.fullName ?? "";
@@ -87,6 +117,26 @@ export function SettingsContentInline({
     }
   }
 
+  if (view === "settings") {
+    return (
+      <main className="w-full space-y-6">
+        <div className="border-b border-[var(--border)] pb-5">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
+            Workspace Preferences
+          </p>
+          <h1 className="mt-1 font-serif text-[28px] sm:text-[34px] font-semibold leading-tight text-[var(--text)]">
+            Settings &amp; Preferences
+          </h1>
+          <p className="mt-1 text-[14px] text-[var(--muted)]">
+            Customize your reading desk mode and choose which tools appear in your workspace.
+          </p>
+        </div>
+
+        <WorkspaceModeSettingsCard />
+      </main>
+    );
+  }
+
   return (
     <main className="w-full space-y-6">
       <div className="border-b border-[var(--border)] pb-5">
@@ -94,14 +144,12 @@ export function SettingsContentInline({
           Account &amp; Privacy
         </p>
         <h1 className="mt-1 font-serif text-[28px] sm:text-[34px] font-semibold leading-tight text-[var(--text)]">
-          Settings &amp; Preferences
+          Profile
         </h1>
         <p className="mt-1 text-[14px] text-[var(--muted)]">
-          Manage your profile details, cloud sync status, and GDPR export or deletion controls.
+          Manage your profile details, private vault storage, and GDPR export or deletion controls.
         </p>
       </div>
-
-      <WorkspaceModeSettingsCard />
 
       {loading ? (
         <div className="shadow-classic-card rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-6 text-sm text-[var(--muted)]">
@@ -258,7 +306,115 @@ export function SettingsContentInline({
           </div>
 
           <div className="space-y-5">
-            <StorageMeter usedBytes={user.usedStorageBytes} maxBytes={user.maxStorageBytes} />
+            <StorageMeter
+              usedBytes={user.usedStorageBytes}
+              maxBytes={user.maxStorageBytes}
+              trialDaysLeft={trialDaysLeft}
+              trialExpired={user.trialExpired}
+            />
+
+            <div className="shadow-classic-card rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Crown className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
+                  <h2 className="font-serif text-lg font-semibold text-[var(--text)]">
+                    Membership &amp; Account Details
+                  </h2>
+                </div>
+                <span
+                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                    isPaidMember
+                      ? "border border-[var(--accent)]/40 bg-[var(--accent)]/15 text-[var(--accent)]"
+                      : user.trialExpired
+                      ? "border border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-text)]"
+                      : "border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)]"
+                  }`}
+                >
+                  {isPaidMember
+                    ? `${user.plan} Member`
+                    : user.isTrialActive
+                    ? "7-Day Trial Active"
+                    : user.trialExpired
+                    ? "Trial Ended"
+                    : `${user.plan} Plan`}
+                </span>
+              </div>
+
+              <dl className="divide-y divide-[var(--border)]/70 text-xs">
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <dt className="text-[var(--muted)]">Current plan</dt>
+                  <dd className="font-semibold text-[var(--text)]">{user.plan}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <dt className="text-[var(--muted)]">Cloud vault quota</dt>
+                  <dd className="font-mono font-semibold text-[var(--text)]">
+                    {formatBytes(user.maxStorageBytes)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <dt className="text-[var(--muted)]">Max file size</dt>
+                  <dd className="font-mono font-semibold text-[var(--text)]">
+                    {formatBytes(user.maxFileSizeBytes)} / book
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <dt className="text-[var(--muted)]">Synced books</dt>
+                  <dd className="font-mono font-semibold text-[var(--text)]">
+                    {libSnap.books.length} {libSnap.books.length === 1 ? "book" : "books"}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <dt className="text-[var(--muted)]">Email status</dt>
+                  <dd className="inline-flex items-center gap-1 font-semibold text-[var(--text)]">
+                    {user.isEmailVerified && (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+                    )}
+                    {user.isEmailVerified ? "Verified" : "Pending verification"}
+                  </dd>
+                </div>
+                {!isPaidMember && formattedTrialEnd && (
+                  <div className="flex items-center justify-between gap-3 py-2.5">
+                    <dt className="text-[var(--muted)]">
+                      {user.trialExpired ? "Trial ended" : "Trial ends"}
+                    </dt>
+                    <dd className="font-mono text-[var(--text)]">{formattedTrialEnd}</dd>
+                  </div>
+                )}
+                {user.currentDevice && (
+                  <div className="flex items-center justify-between gap-3 py-2.5">
+                    <dt className="text-[var(--muted)]">Active device</dt>
+                    <dd className="truncate max-w-[180px] text-right font-medium text-[var(--text)]">
+                      {user.currentDevice}
+                    </dd>
+                  </div>
+                )}
+                {formattedLastSignIn && (
+                  <div className="flex items-center justify-between gap-3 py-2.5">
+                    <dt className="text-[var(--muted)]">Last sign-in</dt>
+                    <dd className="font-mono text-[var(--text)]">{formattedLastSignIn}</dd>
+                  </div>
+                )}
+              </dl>
+
+              {onOpenBilling ? (
+                <button
+                  type="button"
+                  onClick={onOpenBilling}
+                  className="inline-flex min-h-[40px] w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)]"
+                >
+                  <CreditCard className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  <span>{isPaidMember ? "Manage Billing & Plan" : "Upgrade to Membership"}</span>
+                </button>
+              ) : (
+                <Link
+                  href="/dashboard?section=billing"
+                  className="inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)]"
+                >
+                  <CreditCard className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  <span>{isPaidMember ? "Manage Billing & Plan" : "Upgrade to Membership"}</span>
+                </Link>
+              )}
+            </div>
           </div>
         </div>
       )}

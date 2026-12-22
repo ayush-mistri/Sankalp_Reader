@@ -6,6 +6,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { SankalpLogo } from "@/components/SankalpLogo";
 import { apiFetch, setAuthSession } from "@/lib/api";
+import { useScrollLock } from "@/lib/useScrollLock";
 import type { AuthResponse } from "@/lib/types";
 
 interface RegisterResponse {
@@ -32,6 +33,7 @@ export function AuthDialog({
   onClose,
   onSuccess,
 }: AuthDialogProps) {
+  useScrollLock(open);
   if (!open) return null;
   return (
     <AuthDialogInner
@@ -287,7 +289,7 @@ function AuthDialogInner({
                     Begin your library
                   </h2>
                   <p className="mt-1 text-xs text-[var(--muted)]">
-                    Free forever with 100 MB private book storage.
+                    Try every feature free for 7 days with a 100 MB vault.
                   </p>
                 </div>
 
@@ -416,7 +418,7 @@ function AuthDialogInner({
               </div>
 
               <p className="mt-3 border-t border-[var(--border)] pt-3 text-center text-[11px] text-[var(--muted)]">
-                Free 100 MB vault · Upgrade from ₹99/month anytime
+                7-day all-feature trial (100 MB) · Unlock 5 GB from ₹99/mo
               </p>
             </div>
           )}

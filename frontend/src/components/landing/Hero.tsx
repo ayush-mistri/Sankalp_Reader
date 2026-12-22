@@ -19,9 +19,6 @@ export function Hero() {
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--eyebrow)]">
                   Private Reading Desk
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--panel-bg)] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
-                  Study Desk · Coming Soon
-                </span>
               </div>
 
               <h1 className="mt-3 sm:mt-4 font-serif text-[clamp(1.75rem,1.15rem+2.3vw,3.1rem)] font-semibold leading-[1.1] tracking-tight text-[var(--text)]">
@@ -29,9 +26,9 @@ export function Hero() {
               </h1>
 
               <p className="mt-3 sm:mt-4 max-w-xl text-[14px] sm:text-[16px] leading-relaxed text-[var(--muted)]">
-                Upload your own PDF, EPUB, and TXT books, browse them on a 3D solid-wood bookcase,
-                resume from your exact page with a Silk Ribbon, and enjoy calm reading across
-                desktop and mobile.
+                A private library for your PDF, EPUB, and TXT books — organize into folders,
+                resume instantly, track daily reading goals, and sharpen your focus across desktop
+                and mobile.
               </p>
 
               <div className="mt-5 sm:mt-7 flex flex-wrap items-center gap-2.5 sm:gap-3">
@@ -53,18 +50,18 @@ export function Hero() {
               <div className="mt-5 grid grid-cols-2 gap-2.5 pt-2 sm:flex sm:flex-wrap sm:items-center sm:gap-5 text-[12px] text-[var(--muted)]">
                 <span className="inline-flex items-center gap-1.5">
                   <Bookmark className="h-3.5 w-3.5 text-[#C85A5A]" />
-                  <span>Silk Ribbon resume</span>
+                  <span>Instant resume</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Search className="h-3.5 w-3.5 text-[var(--eyebrow)]" />
-                  <span>Full-book search</span>
+                  <span>Fast search</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Headphones className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
-                  <span>Read Aloud &amp; Dictionary</span>
+                  <span>Audio &amp; lookup</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text)]">
-                  <span>100 MB free · PDF, EPUB, TXT</span>
+                  <span>7-day free trial · 100 MB vault</span>
                 </span>
               </div>
             </div>
@@ -79,31 +76,6 @@ export function Hero() {
                   sizes="(max-width: 640px) 340px, (max-width: 1024px) 460px, 48vw"
                   className="object-cover"
                 />
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/75 via-black/30 to-transparent"
-                />
-                <Link
-                  href="/reader/demo-2"
-                  className="group absolute bottom-3 left-3 right-3 sm:bottom-4 sm:left-4 sm:right-auto flex items-center justify-between gap-3 rounded-[12px] border border-white/15 bg-[#121C16]/85 px-3.5 py-2.5 text-[#FAF7F0] shadow-lg backdrop-blur-md transition hover:border-[#DFB567]/60 hover:bg-[#121C16]/95"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[#204E3A] text-[#DFB567]">
-                      <Bookmark className="h-4 w-4 fill-[#B83A3A] text-[#B83A3A]" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate font-serif text-xs sm:text-[13px] font-semibold group-hover:text-[#DFB567]">
-                        Meditations
-                      </p>
-                      <p className="truncate text-[10px] sm:text-[11px] text-[#C5D1CA]">
-                        Slide 14 · Silk Ribbon saved · Click to resume
-                      </p>
-                    </div>
-                  </div>
-                  <span className="shrink-0 rounded-full bg-[#DFB567] px-2.5 py-0.5 text-[10px] font-semibold text-[#101512]">
-                    32%
-                  </span>
-                </Link>
               </div>
             </div>
           </div>

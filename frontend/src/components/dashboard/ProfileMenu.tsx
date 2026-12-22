@@ -5,20 +5,23 @@ import {
   ChevronDown,
   CreditCard,
   HelpCircle,
+  LogIn,
   LogOut,
   Settings,
   Shield,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { UserAvatar } from "@/components/auth/UserAvatar";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { logoutSession } from "@/lib/api";
 import { useAuthSession } from "@/lib/useAuthSession";
 
-export type ProfileSection = "settings" | "billing" | "help" | "admin";
+export type ProfileSection = "profile" | "settings" | "billing" | "help" | "admin";
 
 interface ProfileMenuProps {
   activeSection?: ProfileSection | null;
   onSelectSection?: (section: ProfileSection) => void;
+  onOpenAuth?: () => void;
 }
 
 const MENU_ITEMS: {
@@ -34,9 +37,14 @@ const MENU_ITEMS: {
   { id: "admin", label: "Admin Overview", href: "/dashboard?section=admin", icon: Shield, adminOnly: true },
 ];
 
-export function ProfileMenu({ activeSection = null, onSelectSection }: ProfileMenuProps) {
+export function ProfileMenu({
+  activeSection = null,
+  onSelectSection,
+  onOpenAuth,
+}: ProfileMenuProps) {
   const { user } = useAuthSession();
   const [open, setOpen] = useState(false);
+  const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -85,22 +93,55 @@ export function ProfileMenu({ activeSection = null, onSelectSection }: ProfileMe
           role="menu"
           className="dialog-enter shadow-classic-card absolute right-0 z-50 mt-2 w-60 max-w-[calc(100vw-1.5rem)] max-h-[min(75dvh,28rem)] overflow-y-auto rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-1.5"
         >
-          {user && (
-            <div className="mb-1.5 flex items-center gap-2.5 border-b border-[var(--border)] px-3 py-2.5">
-              <UserAvatar
-                name={user.fullName}
-                email={user.email}
-                avatarUrl={user.avatarUrl}
-                size={34}
-              />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-[var(--text)]">
-                  {user.fullName}
-                </p>
-                <p className="truncate text-[11px] text-[var(--muted)]">{user.email}</p>
-              </div>
-            </div>
-          )}
+          {user &&
+            (onSelectSection ? (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onSelectSection("profile");
+                  setOpen(false);
+                }}
+                className={`mb-1.5 flex w-full cursor-pointer items-center gap-2.5 rounded-[10px] border-b border-[var(--border)] px-3 py-2.5 text-left transition-colors ${
+                  activeSection === "profile"
+                    ? "bg-[var(--surface-2)]"
+                    : "hover:bg-[var(--surface-2)]"
+                }`}
+              >
+                <UserAvatar
+                  name={user.fullName}
+                  email={user.email}
+                  avatarUrl={user.avatarUrl}
+                  size={34}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-semibold text-[var(--text)]">
+                    {user.fullName}
+                  </p>
+                  <p className="truncate text-[11px] text-[var(--muted)]">{user.email}</p>
+                </div>
+              </button>
+            ) : (
+              <Link
+                href="/dashboard?section=profile"
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                className="mb-1.5 flex items-center gap-2.5 rounded-[10px] border-b border-[var(--border)] px-3 py-2.5 hover:bg-[var(--surface-2)]"
+              >
+                <UserAvatar
+                  name={user.fullName}
+                  email={user.email}
+                  avatarUrl={user.avatarUrl}
+                  size={34}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-semibold text-[var(--text)]">
+                    {user.fullName}
+                  </p>
+                  <p className="truncate text-[11px] text-[var(--muted)]">{user.email}</p>
+                </div>
+              </Link>
+            ))}
 
           {MENU_ITEMS.filter((item) => !item.adminOnly || Boolean(user?.isAdmin)).map((item) => {
             const Icon = item.icon;
@@ -139,22 +180,57 @@ export function ProfileMenu({ activeSection = null, onSelectSection }: ProfileMe
             );
           })}
 
-          {user && (
+          {user ? (
             <button
               type="button"
               role="menuitem"
               onClick={() => {
                 setOpen(false);
-                void logoutSession();
+                setConfirmLogoutOpen(true);
               }}
               className="mt-1 flex min-h-[38px] w-full cursor-pointer items-center gap-2.5 border-t border-[var(--border)] px-3 pt-2.5 pb-2 text-left text-xs font-semibold text-[var(--danger-text)] hover:bg-[var(--danger-bg)]/60 rounded-b-[10px]"
             >
               <LogOut className="h-4 w-4" />
               <span>Sign out</span>
             </button>
+          ) : onOpenAuth ? (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onOpenAuth();
+              }}
+              className="mt-1 flex min-h-[38px] w-full cursor-pointer items-center gap-2.5 border-t border-[var(--border)] px-3 pt-2.5 pb-2 text-left text-xs font-semibold text-[var(--accent)] hover:bg-[var(--surface-2)] rounded-b-[10px]"
+            >
+              <LogIn className="h-4 w-4" />
+              <span>Sign in</span>
+            </button>
+          ) : (
+            <Link
+              href="/login"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="mt-1 flex min-h-[38px] w-full items-center gap-2.5 border-t border-[var(--border)] px-3 pt-2.5 pb-2 text-left text-xs font-semibold text-[var(--accent)] hover:bg-[var(--surface-2)] rounded-b-[10px]"
+            >
+              <LogIn className="h-4 w-4" />
+              <span>Sign in</span>
+            </Link>
           )}
         </div>
       )}
+      <ConfirmDialog
+        open={confirmLogoutOpen}
+        title="Sign out?"
+        description="Are you sure you want to sign out of your Sankalp Reader account?"
+        confirmLabel="Sign out"
+        cancelLabel="Stay signed in"
+        onCancel={() => setConfirmLogoutOpen(false)}
+        onConfirm={() => {
+          setConfirmLogoutOpen(false);
+          void logoutSession();
+        }}
+      />
     </div>
   );
 }

@@ -13,6 +13,9 @@ export interface UserProfile {
   lastLoginAtUtc?: string | null;
   currentDevice?: string | null;
   isAdmin?: boolean;
+  trialEndsAtUtc?: string | null;
+  isTrialActive?: boolean;
+  trialExpired?: boolean;
 }
 
 export interface AdminOverviewResponse {
@@ -54,13 +57,24 @@ export interface CheckoutIntentResponse {
   currency: string;
   amountInr: number;
   amountUsd: string;
+  amountPaise?: number | null;
   discountApplied: boolean;
   boundEmail: string;
   boundName: string;
   singleSessionLocked: boolean;
   deviceLabel?: string | null;
   gatewayConfigured: boolean;
+  razorpayKeyId?: string | null;
+  razorpayOrderId?: string | null;
   status: string;
+  message: string;
+}
+
+export interface VerifyRazorpayPaymentResponse {
+  ok: boolean;
+  plan: string;
+  orderId: string;
+  paymentId: string;
   message: string;
 }
 

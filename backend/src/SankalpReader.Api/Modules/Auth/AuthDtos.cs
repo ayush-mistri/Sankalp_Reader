@@ -27,7 +27,10 @@ public sealed record UserProfileDto(
     string? AvatarUrl = null,
     DateTimeOffset? LastLoginAtUtc = null,
     string? CurrentDevice = null,
-    bool IsAdmin = false
+    bool IsAdmin = false,
+    DateTimeOffset? TrialEndsAtUtc = null,
+    bool IsTrialActive = false,
+    bool TrialExpired = false
 );
 
 public sealed record AuthResponse(

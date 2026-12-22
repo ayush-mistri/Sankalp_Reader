@@ -93,7 +93,16 @@ public sealed class BooksController : ControllerBase
             }
         }
 
-        var limits = _planLimits.GetForPlan(user.Plan);
+        if (!_planLimits.HasFullAccess(user.Plan, user.CreatedAtUtc))
+        {
+            return StatusCode(StatusCodes.Status402PaymentRequired, new
+            {
+                code = "TRIAL_EXPIRED",
+                error = "Your 7-day free trial has ended. Upgrade to Membership to upload new books."
+            });
+        }
+
+        var limits = _planLimits.GetEffectiveLimits(user.Plan, user.CreatedAtUtc);
         if (request.SizeBytes > limits.MaxFileSizeBytes)
         {
             return BadRequest(new
@@ -183,7 +192,7 @@ public sealed class BooksController : ControllerBase
             return Unauthorized();
         }
 
-        var limits = _planLimits.GetForPlan(user.Plan);
+        var limits = _planLimits.GetEffectiveLimits(user.Plan, user.CreatedAtUtc);
         var currentUsed = user.Storage?.UsedBytes ?? 0;
 
         if (meta.ContentLength > limits.MaxFileSizeBytes || currentUsed + meta.ContentLength > limits.MaxStorageBytes)
@@ -193,8 +202,6 @@ public sealed class BooksController : ControllerBase
             await _db.SaveChangesAsync(cancellationToken);
             return BadRequest(new { error = "Uploaded file exceeds allowed size or storage quota and was removed." });
         }
-
-        await using var tx = await _db.Database.BeginTransactionAsync(cancellationToken);
 
         book.SizeBytes = meta.ContentLength;
         book.ContentHash = string.IsNullOrWhiteSpace(request?.ContentHash) ? meta.ETag : request.ContentHash.Trim();
@@ -218,7 +225,6 @@ public sealed class BooksController : ControllerBase
         }
 
         await _db.SaveChangesAsync(cancellationToken);
-        await tx.CommitAsync(cancellationToken);
 
         return Ok(ToDto(book));
     }

@@ -21,19 +21,21 @@ public sealed class JwtTokenService
         _env = env;
     }
 
-    public string ResolveSigningKey()
+    public string ResolveSigningKey() => ResolveSigningKey(_options, _env);
+
+    public static string ResolveSigningKey(JwtOptions options, IHostEnvironment env)
     {
-        if (!string.IsNullOrWhiteSpace(_options.SigningKey) && _options.SigningKey.Length >= 32)
+        if (!string.IsNullOrWhiteSpace(options.SigningKey) && options.SigningKey.Length >= 32)
         {
-            return _options.SigningKey;
+            return options.SigningKey;
         }
 
-        if (_env.IsDevelopment())
+        if (env.IsDevelopment())
         {
             return DevFallbackSigningKey;
         }
 
-        throw new InvalidOperationException("Jwt:SigningKey must be at least 32 characters.");
+        throw new InvalidOperationException("Jwt:SigningKey must be configured and at least 32 characters in non-development environments.");
     }
 
     public string CreateAccessToken(User user, Guid sessionId)

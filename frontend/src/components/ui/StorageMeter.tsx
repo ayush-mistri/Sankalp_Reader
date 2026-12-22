@@ -5,9 +5,17 @@ interface StorageMeterProps {
   usedBytes: number;
   maxBytes: number;
   isGuest?: boolean;
+  trialDaysLeft?: number | null;
+  trialExpired?: boolean;
 }
 
-export function StorageMeter({ usedBytes, maxBytes, isGuest = false }: StorageMeterProps) {
+export function StorageMeter({
+  usedBytes,
+  maxBytes,
+  isGuest = false,
+  trialDaysLeft = null,
+  trialExpired = false,
+}: StorageMeterProps) {
   const ratio = maxBytes > 0 ? usedBytes / maxBytes : 0;
   const percent = Math.min(100, Math.round(ratio * 100));
   const isFull = percent >= 100;
@@ -23,6 +31,17 @@ export function StorageMeter({ usedBytes, maxBytes, isGuest = false }: StorageMe
           {formatBytes(usedBytes)} of {formatBytes(maxBytes)}
         </span>
       </div>
+
+      {trialDaysLeft !== null && (
+        <p className="mt-1.5 font-mono text-[11px] font-semibold text-[var(--accent)]">
+          7-day free trial · {trialDaysLeft} {trialDaysLeft === 1 ? "day" : "days"} left
+        </p>
+      )}
+      {trialExpired && (
+        <p className="mt-1.5 font-mono text-[11px] font-semibold text-[var(--danger-text)]">
+          Trial ended · Upgrade to continue
+        </p>
+      )}
 
       <div
         role="progressbar"

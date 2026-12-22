@@ -28,7 +28,7 @@ public sealed class HealthController : ControllerBase
     [ProducesResponseType(typeof(HealthResponse), StatusCodes.Status200OK)]
     public ActionResult<HealthResponse> Get()
     {
-        var dbMode = _db.Database.IsInMemory() ? "in-memory" : "postgresql";
+        const string dbMode = "postgresql";
         var storageMode = _r2Options.IsConfigured ? "cloudflare-r2" : "local-disk";
 
         return Ok(new HealthResponse(
@@ -60,7 +60,7 @@ public sealed class HealthController : ControllerBase
         return Ok(new
         {
             status = "ok",
-            database = _db.Database.IsInMemory() ? "in-memory" : "connected",
+            database = "connected",
             timestampUtc = DateTimeOffset.UtcNow
         });
     }

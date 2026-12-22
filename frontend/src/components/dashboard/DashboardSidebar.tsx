@@ -7,15 +7,18 @@ import {
   Library,
   LogIn,
   LogOut,
+  Sparkles,
   X,
 } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { UserAvatar } from "@/components/auth/UserAvatar";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { formatBytes, logoutSession } from "@/lib/api";
 import { useAuthSession } from "@/lib/useAuthSession";
+import { useScrollLock } from "@/lib/useScrollLock";
 import { useWorkspacePrefs } from "@/lib/workspaceModeStore";
-import { WorkspaceModeSwitch } from "@/components/dashboard/WorkspaceModeSettings";
 import { SankalpLogo } from "@/components/SankalpLogo";
+import { allowHomeNavigation } from "@/components/landing/LandingAuthRedirect";
 import {
   getGuestUsedStorageBytes,
   getLibrarySnapshot,
@@ -25,13 +28,13 @@ import {
 
 export type DashboardTab =
   | "home"
-  | "library";
+  | "library"
+  | "game";
 
 interface DashboardSidebarProps {
   activeTab: DashboardTab;
   onSelectTab: (tab: DashboardTab) => void;
   onOpenAuth?: () => void;
-  onOpenCustomSettings?: () => void;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
 }
@@ -39,19 +42,23 @@ interface DashboardSidebarProps {
 const NAV_ITEMS: { id: DashboardTab; label: string; icon: typeof Home }[] = [
   { id: "home", label: "Overview", icon: Home },
   { id: "library", label: "Library", icon: Library },
+  { id: "game", label: "Word Flash", icon: Sparkles },
 ];
 
 export function DashboardSidebar({
   activeTab,
   onSelectTab,
   onOpenAuth,
-  onOpenCustomSettings,
   mobileOpen = false,
   onCloseMobile,
 }: DashboardSidebarProps) {
   const { user } = useAuthSession();
+  const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
+  useScrollLock(mobileOpen);
   const { prefs: workspacePrefs } = useWorkspacePrefs();
-  const isReaderOnly = workspacePrefs.mode === "reader";
+  const visibleNavItems = NAV_ITEMS.filter(
+    (item) => item.id !== "game" || workspacePrefs.features.sidebarWordFlash
+  );
   const { books, trash } = useSyncExternalStore(
     subscribeLibrary,
     getLibrarySnapshot,
@@ -74,7 +81,14 @@ export function DashboardSidebar({
     <div className="flex h-full flex-col justify-between p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
       <div>
         <div className="mb-3 flex items-center justify-between gap-2 border-b border-[var(--sidebar-border)] pb-3">
-          <Link href="/" onClick={onCloseMobile} className="inline-flex min-w-0 items-center">
+          <Link
+            href="/"
+            onClick={() => {
+              allowHomeNavigation();
+              onCloseMobile?.();
+            }}
+            className="inline-flex min-w-0 items-center"
+          >
             <SankalpLogo compact size={38} />
           </Link>
           {onCloseMobile && (
@@ -90,12 +104,12 @@ export function DashboardSidebar({
         </div>
         <div className="pb-2">
           <p className="px-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--sidebar-muted)]">
-            {isReaderOnly ? "Reading Desk" : "Study Desk"}
+            Reading Desk
           </p>
         </div>
 
         <nav aria-label="Dashboard navigation" className="space-y-1.5">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -131,19 +145,6 @@ export function DashboardSidebar({
       </div>
 
       <div className="mt-6 space-y-3 border-t border-[var(--sidebar-border)] pt-5">
-        <div className="sm:hidden rounded-[12px] border border-[var(--sidebar-border)] bg-[var(--sidebar-surface)] p-3">
-          <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--sidebar-muted)]">
-            Workspace Mode
-          </p>
-          <WorkspaceModeSwitch
-            fullWidth
-            onOpenCustomSettings={() => {
-              onCloseMobile?.();
-              onOpenCustomSettings?.();
-            }}
-          />
-        </div>
-
         <div className="rounded-[12px] border border-[var(--sidebar-border)] bg-[var(--sidebar-surface)] p-3.5">
           <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-[11px] text-[var(--sidebar-muted)]">
             <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--sidebar-text)]">
@@ -180,7 +181,7 @@ export function DashboardSidebar({
             </div>
             <button
               type="button"
-              onClick={() => void logoutSession()}
+              onClick={() => setConfirmLogoutOpen(true)}
               title="Sign out"
               aria-label="Sign out"
               className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[8px] border border-transparent text-[var(--sidebar-muted)] hover:border-[var(--sidebar-border)] hover:text-[var(--sidebar-text)]"
@@ -239,6 +240,18 @@ export function DashboardSidebar({
           </aside>
         </div>
       )}
+      <ConfirmDialog
+        open={confirmLogoutOpen}
+        title="Sign out?"
+        description="Are you sure you want to sign out of your Sankalp Reader account?"
+        confirmLabel="Sign out"
+        cancelLabel="Stay signed in"
+        onCancel={() => setConfirmLogoutOpen(false)}
+        onConfirm={() => {
+          setConfirmLogoutOpen(false);
+          void logoutSession();
+        }}
+      />
     </>
   );
 }

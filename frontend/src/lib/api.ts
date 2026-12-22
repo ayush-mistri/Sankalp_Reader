@@ -1,4 +1,5 @@
 import type { AuthResponse, UserProfile } from "./types";
+import { clearAllLocalUserData } from "./localBookStore";
 
 export interface AuthSessionSnapshot {
   user: UserProfile | null;
@@ -150,15 +151,27 @@ export async function ensureAuthSession(): Promise<AuthResponse | null> {
 }
 
 export async function logoutSession(): Promise<void> {
+  setAuthSession(null, null, null);
+  clearAllLocalUserData();
   try {
+    if (typeof window !== "undefined") {
+      try {
+        window.sessionStorage.removeItem("sr_initial_redirect_done");
+      } catch {
+        // Ignore storage errors
+      }
+    }
     await fetch("/api/auth/logout", {
       method: "POST",
       credentials: "include",
     });
   } catch {
-    // Clear local session state even if network request fails
+    // Ignore network failures after clearing client session state
+  } finally {
+    if (typeof window !== "undefined") {
+      window.location.assign("/");
+    }
   }
-  setAuthSession(null, null, null);
 }
 
 export async function apiFetch<T>(

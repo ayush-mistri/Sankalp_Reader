@@ -20,14 +20,14 @@ public sealed class ReaderController : ControllerBase
         _db = db;
     }
 
+    private Task<bool> IsBookOwnedAsync(Guid bookId, Guid userId, CancellationToken cancellationToken) =>
+        _db.Books.AnyAsync(b => b.Id == bookId && b.UserId == userId && !b.IsDeleted, cancellationToken);
+
     [HttpGet("state")]
     public async Task<IActionResult> GetState(Guid bookId, CancellationToken cancellationToken)
     {
         var userId = User.GetRequiredUserId();
-        var bookExists = await _db.Books.AnyAsync(
-            b => b.Id == bookId && b.UserId == userId && !b.IsDeleted,
-            cancellationToken);
-        if (!bookExists) return NotFound();
+        if (!await IsBookOwnedAsync(bookId, userId, cancellationToken)) return NotFound();
 
         var progress = await _db.ReadingProgresses
             .AsNoTracking()
@@ -56,6 +56,7 @@ public sealed class ReaderController : ControllerBase
         CancellationToken cancellationToken)
     {
         var userId = User.GetRequiredUserId();
+        if (!await IsBookOwnedAsync(bookId, userId, cancellationToken)) return NotFound();
         var existing = await _db.ReadingProgresses
             .FirstOrDefaultAsync(p => p.UserId == userId && p.BookId == bookId, cancellationToken);
 
@@ -91,6 +92,7 @@ public sealed class ReaderController : ControllerBase
         CancellationToken cancellationToken)
     {
         var userId = User.GetRequiredUserId();
+        if (!await IsBookOwnedAsync(bookId, userId, cancellationToken)) return NotFound();
         var now = DateTimeOffset.UtcNow;
 
         var highlight = new Highlight
@@ -119,6 +121,7 @@ public sealed class ReaderController : ControllerBase
         CancellationToken cancellationToken)
     {
         var userId = User.GetRequiredUserId();
+        if (!await IsBookOwnedAsync(bookId, userId, cancellationToken)) return NotFound();
         var highlight = await _db.Highlights.FirstOrDefaultAsync(
             h => h.Id == highlightId && h.BookId == bookId && h.UserId == userId && !h.IsDeleted,
             cancellationToken);
@@ -139,6 +142,7 @@ public sealed class ReaderController : ControllerBase
         CancellationToken cancellationToken)
     {
         var userId = User.GetRequiredUserId();
+        if (!await IsBookOwnedAsync(bookId, userId, cancellationToken)) return NotFound();
         var exists = await _db.Bookmarks.AnyAsync(
             b => b.UserId == userId && b.BookId == bookId && b.PageNumber == request.PageNumber,
             cancellationToken);
@@ -167,6 +171,7 @@ public sealed class ReaderController : ControllerBase
         CancellationToken cancellationToken)
     {
         var userId = User.GetRequiredUserId();
+        if (!await IsBookOwnedAsync(bookId, userId, cancellationToken)) return NotFound();
         var bm = await _db.Bookmarks.FirstOrDefaultAsync(
             b => b.UserId == userId && b.BookId == bookId && b.PageNumber == pageNumber,
             cancellationToken);

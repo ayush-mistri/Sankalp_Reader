@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import {
+  ArrowLeft,
   BookOpen,
-  Download,
-  Edit3,
-  Heart,
-  LayoutGrid,
+  Folder,
+  FolderPlus,
   Library as LibraryIcon,
+  Pencil,
   RotateCcw,
   Search,
   Trash2,
@@ -16,28 +16,47 @@ import {
 } from "lucide-react";
 import { ChangeEvent, DragEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
-  BookCoverPreview,
   BookshelfSpines,
   type LibraryBook,
 } from "@/components/library/BookshelfSpines";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { formatBytes } from "@/lib/api";
+import { ApiError, apiFetch, formatBytes, updateAuthUser } from "@/lib/api";
+import type { BookItem, RequestUploadUrlResponse } from "@/lib/types";
 import {
-  addLocalUploadedBook,
+  copyBookToFolder,
+  createLibraryFolder,
+  deleteLibraryFolder,
   getBookBlob,
+  getFoldersSnapshot,
   getLibrarySnapshot,
+  getServerFoldersSnapshot,
   getServerLibrarySnapshot,
+  moveBookToFolder,
   permanentlyDeleteBook,
+  removeBookFromFolder,
+  renameLibraryFolder,
   restoreBookFromTrash,
   softDeleteBook,
+  subscribeFolders,
   subscribeLibrary,
+  syncCloudBooksToStore,
   toggleBookFavourite,
   updateBookMetadata,
+  type LibraryFolder,
   type StoredLibraryBook,
 } from "@/lib/localBookStore";
 import { useWorkspacePrefs } from "@/lib/workspaceModeStore";
+import { useAuthSession } from "@/lib/useAuthSession";
+import { useScrollLock } from "@/lib/useScrollLock";
 
-export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: string) => void }) {
+export function LibraryContentInline({
+  onOpenBook,
+  onOpenAuth,
+}: {
+  onOpenBook?: (bookId: string) => void;
+  onOpenAuth?: (mode: "login" | "register", notice?: string) => void;
+}) {
+  const { user } = useAuthSession();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const { prefs: workspacePrefs } = useWorkspacePrefs();
   const showCollections = workspacePrefs.features.collectionsTags;
@@ -47,14 +66,35 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
     getLibrarySnapshot,
     getServerLibrarySnapshot
   );
+  const folders = useSyncExternalStore(
+    subscribeFolders,
+    getFoldersSnapshot,
+    getServerFoldersSnapshot
+  );
   const [showTrash, setShowTrash] = useState(false);
 
-  const [view, setView] = useState<"shelf" | "grid">("shelf");
+  const [view, setView] = useState<"shelf" | "folders">("shelf");
+  const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
+  const [renameFolderValue, setRenameFolderValue] = useState("");
+  const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
+  const [draggingBookId, setDraggingBookId] = useState<string | null>(null);
+  const [folderActionBook, setFolderActionBook] = useState<{
+    book: StoredLibraryBook;
+    mode: "copy" | "move";
+  } | null>(null);
+  useScrollLock(Boolean(folderActionBook));
+  const [pendingUploadFile, setPendingUploadFile] = useState<File | null>(null);
+  const [uploadTargetFolderId, setUploadTargetFolderId] = useState<string | null>(null);
+  const [uploadNewFolderName, setUploadNewFolderName] = useState("");
+  useScrollLock(Boolean(pendingUploadFile));
+  const [pendingDeleteFolder, setPendingDeleteFolder] = useState<LibraryFolder | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "reading" | "finished" | "unread" | "favourites">("all");
   const [formatFilter, setFormatFilter] = useState<"all" | "pdf" | "epub" | "txt">("all");
   const [collectionFilter, setCollectionFilter] = useState<string>("All");
-  const [sortBy, setSortBy] = useState<"recent" | "title" | "author" | "size">("recent");
 
   const [isDragging, setIsDragging] = useState(false);
   const [uploadingTitle, setUploadingTitle] = useState<string | null>(null);
@@ -63,6 +103,7 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
     file: File;
     existingBook: StoredLibraryBook;
     inTrash: boolean;
+    targetFolderId: string | null;
   } | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [undoBook, setUndoBook] = useState<StoredLibraryBook | null>(null);
@@ -71,11 +112,12 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
     book: LibraryBook | StoredLibraryBook;
   } | null>(null);
   const [editingBook, setEditingBook] = useState<StoredLibraryBook | null>(null);
+  useScrollLock(Boolean(editingBook));
   const [editTitle, setEditTitle] = useState("");
   const [editAuthor, setEditAuthor] = useState("");
   const [editCollection, setEditCollection] = useState("");
 
-  const maxBytes = 100 * 1024 * 1024;
+  const maxFileBytes = user ? user.maxFileSizeBytes : 25 * 1024 * 1024;
 
   const collections = useMemo(() => {
     const set = new Set(books.map((b) => b.collection).filter(Boolean));
@@ -103,61 +145,162 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
           b.tags.some((t) => t.toLowerCase().includes(q))
         );
       })
-      .sort((a, b) => {
-        if (sortBy === "title") return a.title.localeCompare(b.title);
-        if (sortBy === "author") return (a.author ?? "").localeCompare(b.author ?? "");
-        if (sortBy === "size") return b.sizeBytes - a.sizeBytes;
-        return new Date(b.createdAtUtc).getTime() - new Date(a.createdAtUtc).getTime();
-      });
-  }, [books, searchQuery, statusFilter, formatFilter, collectionFilter, showCollections, sortBy]);
+      .sort((a, b) => new Date(b.createdAtUtc).getTime() - new Date(a.createdAtUtc).getTime());
+  }, [books, searchQuery, statusFilter, formatFilter, collectionFilter, showCollections]);
 
-  async function handleFileProcess(file: File, allowDuplicate = false) {
+  async function handleFileProcess(
+    file: File,
+    allowDuplicate = false,
+    targetFolderId: string | null = null
+  ) {
     setUploadError(null);
     setRecentUpload(null);
     setDuplicateNotice(null);
+    if (!user) {
+      const msg = "Sign in to upload books to your private cloud vault and start your 7-day free trial.";
+      if (onOpenAuth) {
+        onOpenAuth("login", msg);
+      } else {
+        setUploadError(msg);
+      }
+      return;
+    }
     const ext = file.name.split(".").pop()?.toLowerCase();
     if (ext !== "pdf" && ext !== "epub" && ext !== "txt") {
       setUploadError("Unsupported file type. Please choose a PDF, EPUB, or TXT file.");
       return;
     }
-    if (file.size > 25 * 1024 * 1024) {
-      setUploadError("File exceeds the 25 MB Free plan limit per file.");
+    if (file.size > maxFileBytes) {
+      const mbLimit = Math.round(maxFileBytes / (1024 * 1024));
+      setUploadError(`File exceeds your ${mbLimit} MB per-file limit.`);
       return;
     }
 
     setUploadingTitle(file.name);
     try {
-      const result = await addLocalUploadedBook(file, {
-        allowDuplicate,
-        maxTotalBytes: maxBytes,
+      const mimeType =
+        file.type ||
+        (ext === "pdf"
+          ? "application/pdf"
+          : ext === "epub"
+          ? "application/epub+zip"
+          : "text/plain");
+      const { bookId, uploadUrl } = await apiFetch<RequestUploadUrlResponse>(
+        "/api/books/upload-url",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            fileName: file.name,
+            mimeType,
+            sizeBytes: file.size,
+            allowDuplicate,
+          }),
+        }
+      );
+
+      const putRes = await fetch(uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": mimeType },
+        body: file,
       });
-      if (result.status === "added") {
-        setRecentUpload(result.book);
-      } else {
-        setDuplicateNotice({
-          file,
-          existingBook: result.book,
-          inTrash: result.status === "duplicate-trash",
-        });
+      if (!putRes.ok) {
+        throw new Error(`Upload failed (HTTP ${putRes.status}).`);
+      }
+
+      const confirmed = await apiFetch<BookItem>(`/api/books/${bookId}/confirm`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+
+      const cloudBooks = await apiFetch<BookItem[]>("/api/books");
+      syncCloudBooksToStore(cloudBooks);
+      if (targetFolderId) {
+        copyBookToFolder(confirmed.id || bookId, targetFolderId);
+      }
+      updateAuthUser({ usedStorageBytes: (user.usedStorageBytes ?? 0) + confirmed.sizeBytes });
+      const syncedEntry = getLibrarySnapshot().books.find((b) => b.id === (confirmed.id || bookId));
+      if (syncedEntry) {
+        setRecentUpload(syncedEntry);
       }
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Could not save this book locally.");
+      if (err instanceof ApiError && err.status === 409) {
+        const lowerName = file.name.toLowerCase();
+        const inActive = books.find((b) => b.originalFileName.toLowerCase() === lowerName);
+        const inTrash = trash.find((b) => b.originalFileName.toLowerCase() === lowerName);
+        const apiExisting = err.payload?.existingBook as BookItem | undefined;
+        const resolvedExisting =
+          inActive ??
+          inTrash ??
+          (apiExisting
+            ? {
+                ...apiExisting,
+                progressPercent: 0,
+                status: "unread" as const,
+                collection: "My Books",
+                tags: [],
+                favourite: false,
+                lastRead: "Uploaded",
+                highlightsCount: 0,
+                stickyBandsCount: 0,
+              }
+            : undefined);
+        if (resolvedExisting) {
+          setDuplicateNotice({
+            file,
+            existingBook: resolvedExisting,
+            inTrash: Boolean(inTrash),
+            targetFolderId,
+          });
+          return;
+        }
+      }
+      setUploadError(
+        err instanceof Error ? err.message : "Could not upload this book to your vault."
+      );
     } finally {
       setUploadingTitle(null);
     }
   }
 
+  function queueUploadWithDestination(file: File) {
+    setUploadError(null);
+    setRecentUpload(null);
+    setDuplicateNotice(null);
+    if (!user) {
+      const msg = "Sign in to upload books to your private cloud vault and start your 7-day free trial.";
+      if (onOpenAuth) {
+        onOpenAuth("login", msg);
+      } else {
+        setUploadError(msg);
+      }
+      return;
+    }
+    const ext = file.name.split(".").pop()?.toLowerCase();
+    if (ext !== "pdf" && ext !== "epub" && ext !== "txt") {
+      setUploadError("Unsupported file type. Please choose a PDF, EPUB, or TXT file.");
+      return;
+    }
+    if (file.size > maxFileBytes) {
+      const mbLimit = Math.round(maxFileBytes / (1024 * 1024));
+      setUploadError(`File exceeds your ${mbLimit} MB per-file limit.`);
+      return;
+    }
+    setUploadTargetFolderId(view === "folders" && activeFolderId ? activeFolderId : null);
+    setUploadNewFolderName("");
+    setPendingUploadFile(file);
+  }
+
   function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (file) void handleFileProcess(file);
+    if (file) queueUploadWithDestination(file);
   }
 
   function handleDrop(e: DragEvent<HTMLElement>) {
     e.preventDefault();
     setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
-    if (file) void handleFileProcess(file);
+    if (file) queueUploadWithDestination(file);
   }
 
   function handleSoftDelete(book: LibraryBook) {
@@ -169,6 +312,18 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
     const { mode, book } = pendingDelete;
     setPendingDelete(null);
     if (mode === "permanent") {
+      if (!book.id.startsWith("local-") && !book.id.startsWith("demo-")) {
+        try {
+          await apiFetch<void>(`/api/books/${book.id}`, { method: "DELETE" });
+          if (user) {
+            updateAuthUser({
+              usedStorageBytes: Math.max(0, (user.usedStorageBytes ?? 0) - book.sizeBytes),
+            });
+          }
+        } catch {
+          // Ignore backend delete error if already removed
+        }
+      }
       await permanentlyDeleteBook(book.id);
       return;
     }
@@ -268,7 +423,19 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
           />
           <button
             type="button"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => {
+              if (!user) {
+                const msg =
+                  "Sign in to upload books to your private cloud vault and start your 7-day free trial.";
+                if (onOpenAuth) {
+                  onOpenAuth("login", msg);
+                } else {
+                  setUploadError(msg);
+                }
+                return;
+              }
+              fileInputRef.current?.click();
+            }}
             className="shadow-classic-card inline-flex min-h-[42px] items-center gap-2 rounded-[10px] bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
           >
             <Upload className="h-4 w-4" strokeWidth={1.75} />
@@ -420,8 +587,9 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
               type="button"
               onClick={() => {
                 const pendingFile = duplicateNotice.file;
+                const folderId = duplicateNotice.targetFolderId;
                 setDuplicateNotice(null);
-                void handleFileProcess(pendingFile, true);
+                void handleFileProcess(pendingFile, true, folderId);
               }}
               className="inline-flex min-h-[36px] items-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-3 font-semibold text-[var(--text)] hover:border-[var(--accent)]"
             >
@@ -493,7 +661,7 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
         )
       ) : (
         <>
-          {/* Search + Sort + View Switcher */}
+          {/* Search + View Switcher */}
           <div className="shadow-classic-card flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-3.5">
             <div className="relative w-full sm:flex-1 sm:min-w-[220px]">
               <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
@@ -506,22 +674,10 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
               />
             </div>
 
-            <select
-              aria-label="Sort books"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-              className="min-h-[40px] rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-3 text-xs font-semibold text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
-            >
-              <option value="recent">Sort: Recent</option>
-              <option value="title">Sort: Title</option>
-              <option value="author">Sort: Author</option>
-              <option value="size">Sort: Size</option>
-            </select>
-
             <div className="flex items-center gap-1 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-1">
               {[
                 { id: "shelf" as const, label: "Shelf", icon: LibraryIcon },
-                { id: "grid" as const, label: "Grid", icon: LayoutGrid },
+                { id: "folders" as const, label: "Folders", icon: Folder },
               ].map((v) => {
                 const Icon = v.icon;
                 return (
@@ -622,122 +778,489 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
               onDelete={handleSoftDelete}
               onOpenBook={onOpenBook}
               onToggleFavourite={handleToggleFavourite}
+              onMoveToFolder={(book) =>
+                setFolderActionBook({ book: book as StoredLibraryBook, mode: "copy" })
+              }
             />
-          ) : (
-            <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-              {filteredBooks.map((book) => (
-                <article
-                  key={book.id}
-                  className="hover-lift shadow-classic-card flex flex-col justify-between gap-2 rounded-[12px] sm:rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-2 sm:p-3"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="truncate rounded-[5px] border border-[var(--border)] bg-[var(--surface-2)] px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-[var(--accent)]">
-                        {book.format}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleFavourite(book.id)}
-                        aria-label="Toggle favourite"
-                        className="shrink-0 text-[var(--accent)]"
-                      >
-                        <Heart
-                          className={`h-3.5 w-3.5 ${book.favourite ? "fill-[var(--accent)]" : ""}`}
-                          strokeWidth={1.75}
-                        />
-                      </button>
-                    </div>
-
-                    <Link
-                      href={`/reader/${book.id}`}
-                      onClick={(e) => {
-                        if (onOpenBook) {
-                          e.preventDefault();
-                          onOpenBook(book.id);
-                        }
+          ) : activeFolderId ? (
+            <div className="shadow-classic-card rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 space-y-4">
+              {/* Folder Header Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3.5">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveFolderId(null);
+                      setRenamingFolderId(null);
+                    }}
+                    aria-label="Back to folders"
+                    title="Back to folders"
+                    className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)]"
+                  >
+                    <ArrowLeft className="h-4 w-4 text-[var(--accent)]" />
+                  </button>
+                  {renamingFolderId === activeFolderId ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        renameLibraryFolder(activeFolderId, renameFolderValue);
+                        setRenamingFolderId(null);
                       }}
-                      className="mt-2 block"
+                      className="flex items-center gap-1.5"
                     >
-                      <BookCoverPreview
-                        title={book.title}
-                        author={book.author}
-                        format={book.format}
-                        coverDataUrl={book.coverDataUrl}
+                      <input
+                        type="text"
+                        autoFocus
+                        value={renameFolderValue}
+                        onChange={(e) => setRenameFolderValue(e.target.value)}
+                        className="h-8 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 text-xs text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
                       />
-                    </Link>
-
-                    <Link
-                      href={`/reader/${book.id}`}
-                      onClick={(e) => {
-                        if (onOpenBook) {
-                          e.preventDefault();
-                          onOpenBook(book.id);
-                        }
-                      }}
-                      title={book.title}
-                      className="mt-2 line-clamp-2 font-serif text-[13px] font-semibold leading-snug text-[var(--text)] hover:text-[var(--accent)]"
-                    >
-                      {book.title}
-                    </Link>
-                    <p className="mt-0.5 truncate text-[11px] text-[var(--muted)]">
-                      {book.author} ·{" "}
-                      {book.id.startsWith("demo-") ? "Sample book" : formatBytes(book.sizeBytes)}
-                    </p>
-                    <p className="mt-0.5 truncate text-[10px] text-[var(--muted)]">
-                      {book.progressPercent ?? 0}%
-                      {showHighlights ? ` · ${book.highlightsCount} notes` : ""}
-                    </p>
-                  </div>
-
-                  <div className="space-y-1.5 border-t border-[var(--border)] pt-2">
-                    <Link
-                      href={`/reader/${book.id}`}
-                      onClick={(e) => {
-                        if (onOpenBook) {
-                          e.preventDefault();
-                          onOpenBook(book.id);
-                        }
-                      }}
-                      className="inline-flex h-7 w-full items-center justify-center gap-1 rounded-[7px] bg-[var(--accent)] px-2 text-[11px] font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
-                    >
-                      <BookOpen className="h-3 w-3 shrink-0" />
-                      <span>Open</span>
-                    </Link>
-                    <div className="grid grid-cols-3 gap-1">
                       <button
-                        type="button"
-                        onClick={() => openEditModal(book)}
-                        aria-label="Edit details"
-                        title="Edit details"
-                        className="inline-flex h-7 w-full items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--accent)]"
+                        type="submit"
+                        className="h-8 rounded-[8px] bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)]"
                       >
-                        <Edit3 className="h-3 w-3" />
+                        Save
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleDownloadBook(book)}
-                        aria-label="Download"
-                        title="Download"
-                        className="inline-flex h-7 w-full items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--accent)]"
+                        onClick={() => setRenamingFolderId(null)}
+                        className="h-8 rounded-[8px] border border-[var(--border)] px-2.5 text-xs text-[var(--muted)]"
                       >
-                        <Download className="h-3 w-3" />
+                        Cancel
+                      </button>
+                    </form>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 font-serif text-base font-semibold text-[var(--text)]">
+                      <Folder className="h-4 w-4 text-[var(--accent)]" />
+                      {folders.find((f) => f.id === activeFolderId)?.name ?? "Folder"}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const current = folders.find((f) => f.id === activeFolderId);
+                      setRenameFolderValue(current?.name ?? "");
+                      setRenamingFolderId(activeFolderId);
+                    }}
+                    aria-label="Rename folder"
+                    title="Rename folder"
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 sm:px-3 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)]"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Rename</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = folders.find((f) => f.id === activeFolderId);
+                      if (target) setPendingDeleteFolder(target);
+                    }}
+                    aria-label="Delete folder"
+                    title="Delete folder"
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[8px] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2.5 sm:px-3 text-xs font-semibold text-[var(--danger-text)]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Delete Folder</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Folder Shelf inside the same card */}
+              {(() => {
+                const folderBooks = filteredBooks.filter((b) =>
+                  b.folders?.includes(activeFolderId)
+                );
+                if (folderBooks.length === 0) {
+                  return (
+                    <div className="rounded-[12px] border border-dashed border-[var(--border)] bg-[var(--surface-2)]/50 p-8 text-center">
+                      <p className="font-serif text-base font-semibold text-[var(--text)]">
+                        This folder is empty
+                      </p>
+                      <p className="mt-1 text-xs text-[var(--muted)]">
+                        Upload a book here, or go back to drag or copy books into it.
+                      </p>
+                    </div>
+                  );
+                }
+                return (
+                  <BookshelfSpines
+                    books={folderBooks}
+                    view="shelf"
+                    isGuest={false}
+                    onDelete={(book) => removeBookFromFolder(book.id, activeFolderId)}
+                    onOpenBook={onOpenBook}
+                    onToggleFavourite={handleToggleFavourite}
+                    onMoveToFolder={(book) =>
+                      setFolderActionBook({ book: book as StoredLibraryBook, mode: "move" })
+                    }
+                  />
+                );
+              })()}
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {/* Folders Toolbar */}
+              <div className="shadow-classic-card flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+                <span className="inline-flex items-center gap-2 font-serif text-base font-semibold text-[var(--text)]">
+                  <Folder className="h-4 w-4 text-[var(--accent)]" />
+                  Folders ({folders.length})
+                </span>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {creatingFolder ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const created = createLibraryFolder(newFolderName);
+                        if (created) {
+                          setNewFolderName("");
+                          setCreatingFolder(false);
+                        }
+                      }}
+                      className="flex items-center gap-1.5"
+                    >
+                      <input
+                        type="text"
+                        autoFocus
+                        value={newFolderName}
+                        onChange={(e) => setNewFolderName(e.target.value)}
+                        placeholder="Folder name..."
+                        className="h-8 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 text-xs text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="h-8 rounded-[8px] bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)]"
+                      >
+                        Create
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleSoftDelete(book)}
-                        aria-label="Delete"
-                        title="Delete"
-                        className="inline-flex h-7 w-full items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--danger-text)] hover:border-[var(--danger-border)]"
+                        onClick={() => {
+                          setCreatingFolder(false);
+                          setNewFolderName("");
+                        }}
+                        className="h-8 rounded-[8px] border border-[var(--border)] px-2.5 text-xs text-[var(--muted)]"
                       >
-                        <Trash2 className="h-3 w-3" />
+                        Cancel
+                      </button>
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setCreatingFolder(true)}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[8px] bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
+                    >
+                      <FolderPlus className="h-3.5 w-3.5" />
+                      New Folder
+                    </button>
+                  )}
+                </div>
+              </div>
+                  {folders.length === 0 ? (
+                    <div className="rounded-[16px] border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center">
+                      <Folder className="mx-auto h-7 w-7 text-[var(--accent)]" />
+                      <p className="mt-2 font-serif text-base font-semibold text-[var(--text)]">
+                        No folders yet
+                      </p>
+                      <p className="mt-1 text-xs text-[var(--muted)]">
+                        Create a folder to organize books by subject, exam, or topic. All books always stay on your main Shelf too.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setCreatingFolder(true)}
+                        className="mt-4 inline-flex min-h-[38px] items-center gap-1.5 rounded-[10px] bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
+                      >
+                        <FolderPlus className="h-4 w-4" />
+                        Create your first folder
                       </button>
                     </div>
-                  </div>
-                </article>
-              ))}
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                      {folders.map((folder) => {
+                        const count = books.filter((b) => b.folders?.includes(folder.id)).length;
+                        const isOver = dragOverFolderId === folder.id;
+                        return (
+                          <button
+                            key={folder.id}
+                            type="button"
+                            onClick={() => setActiveFolderId(folder.id)}
+                            onDragOver={(e) => {
+                              e.preventDefault();
+                              setDragOverFolderId(folder.id);
+                            }}
+                            onDragLeave={() => {
+                              if (dragOverFolderId === folder.id) setDragOverFolderId(null);
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              setDragOverFolderId(null);
+                              const droppedBookId =
+                                e.dataTransfer.getData("text/sankalp-book-id") || draggingBookId;
+                              if (droppedBookId) {
+                                copyBookToFolder(droppedBookId, folder.id);
+                                setDraggingBookId(null);
+                              }
+                            }}
+                            className={`hover-lift shadow-classic-card flex items-center gap-2.5 rounded-[12px] border px-3 py-2.5 text-left transition-all ${
+                              isOver
+                                ? "border-[var(--accent)] bg-[var(--surface-2)] ring-2 ring-[var(--accent)]/40"
+                                : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--accent)]"
+                            }`}
+                          >
+                            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--accent)]">
+                              <Folder className="h-4 w-4" />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate font-serif text-sm font-semibold text-[var(--text)]">
+                                {folder.name}
+                              </p>
+                              <p className="font-mono text-[10px] text-[var(--muted)] tabular-nums">
+                                {isOver
+                                  ? "Drop book here"
+                                  : `${count} ${count === 1 ? "book" : "books"}`}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
             </div>
           )}
         </>
+      )}
+
+      {/* Upload Destination Folder Modal */}
+      {pendingUploadFile && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setPendingUploadFile(null)}
+          className="backdrop-enter fixed inset-0 z-50 flex cursor-pointer items-center justify-center bg-black/60 px-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="dialog-enter shadow-classic-hero w-full max-w-md cursor-default space-y-4 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6"
+          >
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
+                Upload Destination
+              </p>
+              <h2 className="mt-0.5 font-serif text-xl font-semibold text-[var(--text)]">
+                Where do you want to store this book?
+              </h2>
+              <p className="mt-1 truncate text-xs text-[var(--muted)]">
+                {pendingUploadFile.name} · {formatBytes(pendingUploadFile.size)}
+              </p>
+            </div>
+
+            <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+              <button
+                type="button"
+                onClick={() => setUploadTargetFolderId(null)}
+                className={`flex w-full items-center justify-between rounded-[10px] border px-3.5 py-2.5 text-left text-xs font-semibold transition-colors ${
+                  uploadTargetFolderId === null
+                    ? "border-[var(--accent)] bg-[var(--surface-2)] text-[var(--accent)]"
+                    : "border-[var(--border)] bg-[var(--surface-2)]/50 text-[var(--text)] hover:border-[var(--accent)]"
+                }`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <LibraryIcon className="h-4 w-4" />
+                  Main Shelf only (No folder)
+                </span>
+                {uploadTargetFolderId === null && <span>Selected</span>}
+              </button>
+
+              {folders.map((folder) => (
+                <button
+                  key={folder.id}
+                  type="button"
+                  onClick={() => setUploadTargetFolderId(folder.id)}
+                  className={`flex w-full items-center justify-between rounded-[10px] border px-3.5 py-2.5 text-left text-xs font-semibold transition-colors ${
+                    uploadTargetFolderId === folder.id
+                      ? "border-[var(--accent)] bg-[var(--surface-2)] text-[var(--accent)]"
+                      : "border-[var(--border)] bg-[var(--surface-2)]/50 text-[var(--text)] hover:border-[var(--accent)]"
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2 truncate">
+                    <Folder className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{folder.name}</span>
+                  </span>
+                  {uploadTargetFolderId === folder.id && <span>Selected</span>}
+                </button>
+              ))}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const created = createLibraryFolder(uploadNewFolderName);
+                if (created) {
+                  setUploadTargetFolderId(created.id);
+                  setUploadNewFolderName("");
+                }
+              }}
+              className="flex items-center gap-2"
+            >
+              <input
+                type="text"
+                value={uploadNewFolderName}
+                onChange={(e) => setUploadNewFolderName(e.target.value)}
+                placeholder="Or create new folder..."
+                className="min-h-[38px] flex-1 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-3 text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!uploadNewFolderName.trim()}
+                className="min-h-[38px] rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-3 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+              >
+                + Create
+              </button>
+            </form>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingUploadFile(null)}
+                className="min-h-[40px] rounded-[10px] border border-[var(--border)] px-4 text-xs font-semibold text-[var(--text)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const file = pendingUploadFile;
+                  let target = uploadTargetFolderId;
+                  if (uploadNewFolderName.trim()) {
+                    const created = createLibraryFolder(uploadNewFolderName);
+                    if (created) {
+                      target = created.id;
+                    }
+                  }
+                  setPendingUploadFile(null);
+                  setUploadNewFolderName("");
+                  void handleFileProcess(file, false, target);
+                }}
+                className="min-h-[40px] rounded-[10px] bg-[var(--accent)] px-5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
+              >
+                Upload Book
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Copy / Move Book to Folder Modal */}
+      {folderActionBook && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setFolderActionBook(null)}
+          className="backdrop-enter fixed inset-0 z-50 flex cursor-pointer items-center justify-center bg-black/60 px-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="dialog-enter shadow-classic-hero w-full max-w-sm cursor-default space-y-4 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6"
+          >
+            <div>
+              <h2 className="font-serif text-lg font-semibold text-[var(--text)]">
+                {folderActionBook.mode === "move" ? "Move or Copy to Folder" : "Copy to Folder"}
+              </h2>
+              <p className="mt-0.5 truncate text-xs text-[var(--muted)]">
+                {folderActionBook.book.title}
+              </p>
+            </div>
+
+            {folders.length === 0 ? (
+              <p className="text-xs text-[var(--muted)]">
+                Create a folder first below to place this book in it.
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                {folders.map((folder) => {
+                  const alreadyIn = folderActionBook.book.folders?.includes(folder.id);
+                  return (
+                    <div
+                      key={folder.id}
+                      className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-xs"
+                    >
+                      <span className="inline-flex items-center gap-2 truncate font-semibold text-[var(--text)]">
+                        <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                        <span className="truncate">{folder.name}</span>
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={alreadyIn}
+                          onClick={() => {
+                            copyBookToFolder(folderActionBook.book.id, folder.id);
+                            setFolderActionBook(null);
+                          }}
+                          className="rounded-[7px] bg-[var(--accent)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-fg)] disabled:opacity-45"
+                        >
+                          {alreadyIn ? "Added" : "Copy"}
+                        </button>
+                        {folderActionBook.mode === "move" && activeFolderId && activeFolderId !== folder.id && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              moveBookToFolder(folderActionBook.book.id, folder.id, activeFolderId);
+                              setFolderActionBook(null);
+                            }}
+                            className="rounded-[7px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text)] hover:border-[var(--accent)]"
+                          >
+                            Move
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const created = createLibraryFolder(newFolderName);
+                if (created) {
+                  copyBookToFolder(folderActionBook.book.id, created.id);
+                  setNewFolderName("");
+                  setFolderActionBook(null);
+                }
+              }}
+              className="flex items-center gap-2"
+            >
+              <input
+                type="text"
+                value={newFolderName}
+                onChange={(e) => setNewFolderName(e.target.value)}
+                placeholder="New folder name..."
+                className="min-h-[36px] flex-1 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 text-xs text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!newFolderName.trim()}
+                className="min-h-[36px] rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-3 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+              >
+                Create &amp; Copy
+              </button>
+            </form>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setFolderActionBook(null)}
+                className="min-h-[36px] rounded-[8px] border border-[var(--border)] px-3.5 text-xs font-semibold text-[var(--text)]"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Undo Delete Toast */}
@@ -762,9 +1285,13 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4"
+          onClick={() => setEditingBook(null)}
+          className="fixed inset-0 z-50 flex cursor-pointer items-center justify-center bg-black/60 px-4"
         >
-          <div className="shadow-classic-hero w-full max-w-sm space-y-4 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-6">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="shadow-classic-hero w-full max-w-sm cursor-default space-y-4 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-6"
+          >
             <h2 className="font-serif text-xl font-semibold text-[var(--text)]">
               Edit Book Details
             </h2>
@@ -832,6 +1359,24 @@ export function LibraryContentInline({ onOpenBook }: { onOpenBook?: (bookId: str
         onCancel={() => setPendingDelete(null)}
         onConfirm={() => {
           void confirmPendingDelete();
+        }}
+      />
+      <ConfirmDialog
+        open={Boolean(pendingDeleteFolder)}
+        title="Delete folder?"
+        description={
+          pendingDeleteFolder
+            ? `Delete "${pendingDeleteFolder.name}"? Your books will remain safely on your main Shelf.`
+            : ""
+        }
+        confirmLabel="Delete Folder"
+        onCancel={() => setPendingDeleteFolder(null)}
+        onConfirm={() => {
+          if (pendingDeleteFolder) {
+            deleteLibraryFolder(pendingDeleteFolder.id);
+            setActiveFolderId(null);
+            setPendingDeleteFolder(null);
+          }
         }}
       />
     </main>

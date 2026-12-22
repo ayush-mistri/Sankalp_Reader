@@ -2,30 +2,49 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using SankalpReader.Api.Common.Configuration;
 using SankalpReader.Api.Infrastructure.Storage;
+using SankalpReader.Api.Modules.Auth;
 
 namespace SankalpReader.Api.Modules.Books;
 
 /// <summary>
-/// Local-only storage endpoint active only when Cloudflare R2 is not configured.
+/// Local-only storage endpoint active only in Development when Cloudflare R2 is not configured.
+/// Requires HMAC-signed presigned URLs issued by LocalDiskR2StorageService.
 /// </summary>
 [ApiController]
 [Route("api/dev-r2")]
 public sealed class DevR2Controller : ControllerBase
 {
     private readonly R2Options _r2Options;
+    private readonly JwtOptions _jwtOptions;
+    private readonly IHostEnvironment _env;
 
-    public DevR2Controller(IOptions<R2Options> r2Options)
+    public DevR2Controller(
+        IOptions<R2Options> r2Options,
+        IOptions<JwtOptions> jwtOptions,
+        IHostEnvironment env)
     {
         _r2Options = r2Options.Value;
+        _jwtOptions = jwtOptions.Value;
+        _env = env;
     }
 
     [HttpPut("object")]
     [RequestSizeLimit(100 * 1024 * 1024)]
-    public async Task<IActionResult> PutObject([FromQuery] string key, CancellationToken cancellationToken)
+    public async Task<IActionResult> PutObject(
+        [FromQuery] string key,
+        [FromQuery] long exp,
+        [FromQuery] string sig,
+        CancellationToken cancellationToken)
     {
-        if (_r2Options.IsConfigured)
+        if (!_env.IsDevelopment() || _r2Options.IsConfigured)
         {
             return NotFound();
+        }
+
+        var signingKey = JwtTokenService.ResolveSigningKey(_jwtOptions, _env);
+        if (!LocalDiskR2StorageService.ValidateSignature("PUT", key, exp, sig, signingKey))
+        {
+            return Unauthorized(new { error = "Invalid or expired local storage upload signature." });
         }
 
         var path = LocalDiskR2StorageService.ResolveSafePath(key);
@@ -41,11 +60,21 @@ public sealed class DevR2Controller : ControllerBase
     }
 
     [HttpGet("object")]
-    public IActionResult GetObject([FromQuery] string key, [FromQuery] string? filename)
+    public IActionResult GetObject(
+        [FromQuery] string key,
+        [FromQuery] long exp,
+        [FromQuery] string sig,
+        [FromQuery] string? filename)
     {
-        if (_r2Options.IsConfigured)
+        if (!_env.IsDevelopment() || _r2Options.IsConfigured)
         {
             return NotFound();
+        }
+
+        var signingKey = JwtTokenService.ResolveSigningKey(_jwtOptions, _env);
+        if (!LocalDiskR2StorageService.ValidateSignature("GET", key, exp, sig, signingKey))
+        {
+            return Unauthorized(new { error = "Invalid or expired local storage download signature." });
         }
 
         var path = LocalDiskR2StorageService.ResolveSafePath(key);

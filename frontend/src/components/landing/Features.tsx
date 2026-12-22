@@ -2,7 +2,7 @@ import Image from "next/image";
 import {
   Bookmark,
   BookOpen,
-  GraduationCap,
+  FolderKanban,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
@@ -35,76 +35,76 @@ export function Features() {
           <div className="min-w-0 space-y-3 sm:space-y-4">
             <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
               <BookOpen className="h-3 w-3" />
-              <span>Just Read · Live Now</span>
+              <span>Reading Workspace</span>
             </div>
             <h3 className="font-serif text-[20px] sm:text-[24px] font-semibold text-[var(--text)]">
-              Distraction-free reading across every format
+              Calm, focused reading in every format
             </h3>
             <p className="text-[14px] sm:text-[15px] leading-relaxed text-[var(--muted)]">
-              Open PDF, EPUB, and TXT files in a warm, fast reader tuned for phones and laptops.
-              Flip cleanly between Slides, continuous Scroll, and crisp PDF Page View without fighting
-              cluttered menus.
+              Open your PDF, EPUB, and TXT books in Slides, Scroll, or PDF Page View — built for
+              effortless reading on phones and laptops.
             </p>
             <ul className="space-y-1.5 sm:space-y-2 text-[13px] sm:text-[14px] text-[var(--text)]">
               <li className="flex items-start gap-2.5">
                 <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--eyebrow)]" />
-                <span>Silk Ribbon bookmark &amp; automatic page resume across every book</span>
+                <span>Silk Ribbon bookmarks to resume right where you left off</span>
               </li>
               <li className="flex items-start gap-2.5">
                 <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--accent-emerald)]" />
-                <span>In-book search with match stepper &amp; interactive Table of Contents</span>
+                <span>Ink highlights, margin notes, sticky bands, and fast in-book search</span>
               </li>
               <li className="flex items-start gap-2.5">
                 <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--muted)]" />
-                <span>Tap-to-Define English dictionary, Read Aloud TTS &amp; Paper/Sepia/Night themes</span>
+                <span>Built-in Read Aloud, word meaning lookup, and custom font sizes &amp; themes</span>
               </li>
             </ul>
           </div>
         </div>
 
-        {/* Row 2: Live Privacy + Upcoming Study Desk preview */}
+        {/* Row 2: Habits, Folders & Personalization */}
         <div className="scroll-reveal hover-lift card-stagger-1 shadow-classic-card grid items-center gap-4 sm:gap-8 rounded-[18px] sm:rounded-[22px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-7 lg:p-8 lg:grid-cols-[1.15fr_0.95fr]">
           <div className="min-w-0 space-y-3 sm:space-y-4">
             <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--eyebrow)]">
               <Sparkles className="h-3 w-3" />
-              <span>Comfort &amp; Habit · Plus Study Desk Soon</span>
+              <span>Habits, Folders &amp; Focus</span>
             </div>
             <h3 className="font-serif text-[20px] sm:text-[24px] font-semibold text-[var(--text)]">
-              Daily reading rhythm today. Deeper study tools ahead.
+              Organize your library. Build a lasting reading habit.
             </h3>
             <p className="text-[14px] sm:text-[15px] leading-relaxed text-[var(--muted)]">
-              Build a calm daily reading habit with Paper, Sepia, and Night themes, daily page
-              goals, and a 100 MB private vault. When Study Desk launches in Phase 2, you can toggle
-              notes and flashcards on top of the exact same books.
+              Track your daily page goals, train your eye-span with Word Flash, and tailor your
+              dashboard and sidebar to show only what matters to you.
             </p>
             <div className="grid gap-2.5 sm:gap-3 pt-1 sm:pt-2 sm:grid-cols-2">
               <div className="hover-lift rounded-[12px] sm:rounded-[14px] border border-[var(--border)] bg-[var(--surface-2)] p-3.5 sm:p-4">
                 <div className="flex items-center justify-between gap-2">
                   <Bookmark className="h-4 w-4 text-[var(--accent-emerald)]" />
                   <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-[var(--accent-fg)]">
-                    Active
+                    Included
                   </span>
                 </div>
                 <p className="mt-2 font-serif text-[15px] sm:text-base font-semibold text-[var(--text)]">
-                  Goals, Streaks &amp; Vault
+                  Goals, Streaks &amp; Word Flash
                 </p>
                 <p className="mt-1 text-xs text-[var(--muted)]">
-                  Track daily pages, build streaks, sort formats &amp; keep Trash recovery private.
+                  Set daily page targets, monitor WPM reading rhythm, and sharpen recall with Word
+                  Flash drills.
                 </p>
               </div>
 
               <div className="hover-lift rounded-[12px] sm:rounded-[14px] border border-[var(--border)] bg-[var(--surface-2)] p-3.5 sm:p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <GraduationCap className="h-4 w-4 text-[var(--eyebrow)]" />
-                  <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-[var(--eyebrow)]">
-                    Coming Soon
+                  <FolderKanban className="h-4 w-4 text-[var(--eyebrow)]" />
+                  <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-[var(--accent-fg)]">
+                    Included
                   </span>
                 </div>
                 <p className="mt-2 font-serif text-[15px] sm:text-base font-semibold text-[var(--text)]">
-                  Study Desk Toolkit
+                  Folders &amp; Custom Desk
                 </p>
                 <p className="mt-1 text-xs text-[var(--muted)]">
-                  18-ink highlights, margin notes, writable sticky bands, WPM stats &amp; SM-2 flashcards.
+                  Group books into custom folders while keeping your full 3D shelf, and toggle
+                  dashboard cards in Settings.
                 </p>
               </div>
             </div>

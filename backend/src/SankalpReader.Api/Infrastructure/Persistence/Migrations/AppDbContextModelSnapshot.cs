@@ -118,70 +118,6 @@ namespace SankalpReader.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("Bookmarks");
                 });
 
-            modelBuilder.Entity("SankalpReader.Api.Infrastructure.Persistence.Entities.Flashcard", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Back")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<DateTimeOffset>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("DeckId")
-                        .HasColumnType("uuid");
-
-                    b.Property<double>("EaseFactor")
-                        .HasColumnType("double precision");
-
-                    b.Property<string>("Front")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<Guid?>("HighlightId")
-                        .HasColumnType("uuid");
-
-                    b.Property<int>("IntervalDays")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTimeOffset>("NextReviewAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("Repetitions")
-                        .HasColumnType("integer");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("Flashcards");
-                });
-
-            modelBuilder.Entity("SankalpReader.Api.Infrastructure.Persistence.Entities.FlashcardDeck", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTimeOffset>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Title")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("FlashcardDecks");
-                });
-
             modelBuilder.Entity("SankalpReader.Api.Infrastructure.Persistence.Entities.Highlight", b =>
                 {
                     b.Property<Guid>("Id")
@@ -228,48 +164,6 @@ namespace SankalpReader.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("Highlights");
                 });
 
-            modelBuilder.Entity("SankalpReader.Api.Infrastructure.Persistence.Entities.Note", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("BookId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Content")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<DateTimeOffset>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTimeOffset?>("DeletedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("HighlightId")
-                        .HasColumnType("uuid");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("boolean");
-
-                    b.Property<int?>("PageNumber")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("TagsCsv")
-                        .HasColumnType("text");
-
-                    b.Property<DateTimeOffset>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("Notes");
-                });
-
             modelBuilder.Entity("SankalpReader.Api.Infrastructure.Persistence.Entities.PaymentOrder", b =>
                 {
                     b.Property<Guid>("Id")
@@ -293,6 +187,21 @@ namespace SankalpReader.Api.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(12)
                         .HasColumnType("character varying(12)");
+
+                    b.Property<string>("GatewayOrderId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("GatewayPaymentId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("GatewaySignature")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<DateTimeOffset?>("PaidAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("PayerEmail")
                         .IsRequired()
@@ -319,6 +228,8 @@ namespace SankalpReader.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("GatewayOrderId");
 
                     b.HasIndex("UserId", "CreatedAtUtc");
 
@@ -530,6 +441,39 @@ namespace SankalpReader.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("UserStorage", (string)null);
                 });
 
+            modelBuilder.Entity("SankalpReader.Api.Infrastructure.Persistence.Entities.UserWorkspaceState", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BookMetaJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("FoldersJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("PreferencesJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ReadingStatsJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("WordGameJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("UserWorkspaceStates", (string)null);
+                });
+
             modelBuilder.Entity("SankalpReader.Api.Infrastructure.Persistence.Entities.Book", b =>
                 {
                     b.HasOne("SankalpReader.Api.Infrastructure.Persistence.Entities.User", "User")
@@ -579,6 +523,17 @@ namespace SankalpReader.Api.Infrastructure.Persistence.Migrations
                     b.HasOne("SankalpReader.Api.Infrastructure.Persistence.Entities.User", "User")
                         .WithOne("Storage")
                         .HasForeignKey("SankalpReader.Api.Infrastructure.Persistence.Entities.UserStorage", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SankalpReader.Api.Infrastructure.Persistence.Entities.UserWorkspaceState", b =>
+                {
+                    b.HasOne("SankalpReader.Api.Infrastructure.Persistence.Entities.User", "User")
+                        .WithOne()
+                        .HasForeignKey("SankalpReader.Api.Infrastructure.Persistence.Entities.UserWorkspaceState", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 

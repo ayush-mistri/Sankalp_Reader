@@ -105,7 +105,13 @@ public sealed class AccountController : ControllerBase
         }
 
         await _db.SaveChangesAsync(cancellationToken);
-        Response.Cookies.Delete("sr_refresh_token", new CookieOptions { Path = "/api/auth" });
+        Response.Cookies.Delete("sr_refresh_token", new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = Request.IsHttps,
+            SameSite = SameSiteMode.Lax,
+            Path = "/api/auth"
+        });
         return NoContent();
     }
 }

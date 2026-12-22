@@ -12,16 +12,22 @@ import { DashboardSidebar, type DashboardTab } from "@/components/dashboard/Dash
 import { HelpContentInline } from "@/components/dashboard/HelpContentInline";
 import { LibraryContentInline } from "@/components/dashboard/LibraryContentInline";
 import { ProfileMenu, type ProfileSection } from "@/components/dashboard/ProfileMenu";
+import { allowHomeNavigation } from "@/components/landing/LandingAuthRedirect";
 import { SettingsContentInline } from "@/components/dashboard/SettingsContentInline";
-import { WorkspaceModeModal } from "@/components/dashboard/WorkspaceModeModal";
-import { WorkspaceModeSwitch } from "@/components/dashboard/WorkspaceModeSettings";
+import { WordFlashGameInline } from "@/components/dashboard/WordFlashGameInline";
 import { ReaderWorkspace } from "@/components/reader/ReaderWorkspace";
-import { useWorkspacePrefs } from "@/lib/workspaceModeStore";
 import {
   getLibrarySnapshot,
   getServerLibrarySnapshot,
   subscribeLibrary,
+  syncCloudBooksToStore,
 } from "@/lib/localBookStore";
+import {
+  fetchAndHydrateWorkspaceFromDb,
+  startWorkspaceAutoSync,
+} from "@/lib/workspaceSync";
+import { apiFetch } from "@/lib/api";
+import type { BookItem } from "@/lib/types";
 import { getSampleBook } from "@/lib/sampleBooks";
 import { useAuthSession } from "@/lib/useAuthSession";
 import { useOAuthError } from "@/lib/useOAuthError";
@@ -30,6 +36,7 @@ import type { BillingPlanId } from "@/lib/types";
 const TAB_TITLES: Record<DashboardTab, string> = {
   home: "Overview",
   library: "Library",
+  game: "Word Flash",
 };
 
 export default function DashboardPage() {
@@ -43,7 +50,6 @@ export default function DashboardPage() {
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [oauthError, setOauthError] = useState<string | null>(null);
   const [authRefreshKey, setAuthRefreshKey] = useState(0);
-  const { prefs: workspacePrefs, hydrated: workspaceHydrated } = useWorkspacePrefs();
   const librarySnap = useSyncExternalStore(
     subscribeLibrary,
     getLibrarySnapshot,
@@ -56,16 +62,63 @@ export default function DashboardPage() {
   });
 
   useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    let stopAutoSync: (() => void) | null = null;
+
+    Promise.all([
+      apiFetch<BookItem[]>("/api/books"),
+      fetchAndHydrateWorkspaceFromDb().catch(() => undefined),
+    ])
+      .then(([cloudBooks]) => {
+        if (!active) return;
+        syncCloudBooksToStore(cloudBooks);
+        return fetchAndHydrateWorkspaceFromDb().catch(() => undefined);
+      })
+      .then(() => {
+        if (active) {
+          stopAutoSync = startWorkspaceAutoSync();
+        }
+      })
+      .catch(() => {
+        if (active) {
+          stopAutoSync = startWorkspaceAutoSync();
+        }
+      });
+
+    return () => {
+      active = false;
+      stopAutoSync?.();
+    };
+  }, [user?.id]);
+
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const section = params.get("section");
     const plan = params.get("plan");
+    const tabParam = params.get("tab");
+    const bookParam = params.get("book")?.trim() || null;
     const isKnownSection =
-      section === "settings" || section === "billing" || section === "help" || section === "admin";
-    if (!isKnownSection && plan !== "monthly" && plan !== "six_month") {
+      section === "profile" ||
+      section === "settings" ||
+      section === "billing" ||
+      section === "help" ||
+      section === "admin";
+    const isKnownTab = tabParam === "home" || tabParam === "library" || tabParam === "game";
+    if (!isKnownSection && plan !== "monthly" && plan !== "six_month" && !isKnownTab && !bookParam) {
       return;
     }
 
     const timer = window.setTimeout(() => {
+      if (isKnownTab) {
+        setActiveTab(tabParam);
+      } else if (bookParam) {
+        setActiveTab("library");
+      }
+      if (bookParam) {
+        setProfileSection(null);
+        setReaderBookId(bookParam);
+      }
       if (isKnownSection) {
         setProfileSection(section);
       }
@@ -75,6 +128,8 @@ export default function DashboardPage() {
       }
       params.delete("section");
       params.delete("plan");
+      params.delete("tab");
+      params.delete("book");
       const rest = params.toString();
       window.history.replaceState({}, "", rest ? `/dashboard?${rest}` : "/dashboard");
     }, 0);
@@ -125,7 +180,6 @@ export default function DashboardPage() {
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         onOpenAuth={() => setAuthDialogMode("login")}
-        onOpenCustomSettings={() => handleSelectProfileSection("settings")}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
       />
@@ -171,6 +225,7 @@ export default function DashboardPage() {
               ) : (
                 <Link
                   href="/"
+                  onClick={allowHomeNavigation}
                   aria-label="Back to home page"
                   className="inline-flex min-h-[40px] items-center gap-1.5 sm:gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 sm:px-3.5 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)]"
                 >
@@ -181,15 +236,11 @@ export default function DashboardPage() {
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-              <div className="hidden sm:inline-flex">
-                <WorkspaceModeSwitch
-                  onOpenCustomSettings={() => handleSelectProfileSection("settings")}
-                />
-              </div>
               <UiModeToggle />
               <ProfileMenu
                 activeSection={profileSection}
                 onSelectSection={handleSelectProfileSection}
+                onOpenAuth={() => setAuthDialogMode("login")}
               />
             </div>
           </div>
@@ -202,7 +253,38 @@ export default function DashboardPage() {
             readerBookId ? "overflow-hidden" : "md:overflow-y-auto md:overscroll-contain"
           }`}
         >
-          {readerBookId && activeBook ? (
+          {user?.trialExpired && profileSection !== "billing" && profileSection !== "settings" && profileSection !== "help" ? (
+            <div className="panel-enter mx-auto flex max-w-xl flex-col items-center justify-center px-4 py-12 sm:py-20 text-center">
+              <div className="shadow-classic-hero w-full rounded-[20px] border border-[#D4A359]/45 bg-[var(--surface)] p-6 sm:p-8">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--eyebrow)]">
+                  7-Day Free Trial Ended
+                </p>
+                <h2 className="mt-2 font-serif text-2xl sm:text-3xl font-semibold text-[var(--text)]">
+                  Continue with Sankalp Membership
+                </h2>
+                <p className="mt-2.5 text-sm leading-relaxed text-[var(--muted)]">
+                  Your 7-day full-access trial has finished. Your uploaded books, highlights, and notes are safely preserved — activate a Membership plan to unlock your 5 GB Reading Desk again.
+                </p>
+
+                <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectProfileSection("billing")}
+                    className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center rounded-[12px] bg-[var(--accent)] px-6 text-xs font-semibold text-[var(--accent-fg)] shadow-sm hover:bg-[var(--accent-hover)]"
+                  >
+                    Upgrade Membership (from ₹99/mo)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectProfileSection("profile")}
+                    className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] px-5 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)]"
+                  >
+                    Profile &amp; Export
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : readerBookId && activeBook ? (
             <ReaderWorkspace
               key={`reader-${readerBookId}`}
               bookId={readerBookId}
@@ -218,9 +300,18 @@ export default function DashboardPage() {
               key={`profile-${profileSection}`}
               className="panel-enter w-full px-3.5 py-4 sm:px-7 sm:py-7 lg:px-9 lg:py-8"
             >
+              {profileSection === "profile" && (
+                <SettingsContentInline
+                  key={`${authRefreshKey}-profile`}
+                  view="profile"
+                  onOpenAuth={(mode) => setAuthDialogMode(mode)}
+                  onOpenBilling={() => handleSelectProfileSection("billing")}
+                />
+              )}
               {profileSection === "settings" && (
                 <SettingsContentInline
-                  key={authRefreshKey}
+                  key={`${authRefreshKey}-settings`}
+                  view="settings"
                   onOpenAuth={(mode) => setAuthDialogMode(mode)}
                 />
               )}
@@ -247,8 +338,23 @@ export default function DashboardPage() {
               key={`tab-${activeTab}`}
               className="panel-enter w-full px-3.5 py-4 sm:px-7 sm:py-7 lg:px-9 lg:py-8"
             >
-              {activeTab === "home" && <DashboardContent onOpenBook={handleOpenBook} />}
-              {activeTab === "library" && <LibraryContentInline onOpenBook={handleOpenBook} />}
+              {activeTab === "home" && (
+                <DashboardContent
+                  onOpenBook={handleOpenBook}
+                  onGoToLibrary={() => handleSelectTab("library")}
+                  onGoToGame={() => handleSelectTab("game")}
+                />
+              )}
+              {activeTab === "library" && (
+                <LibraryContentInline
+                  onOpenBook={handleOpenBook}
+                  onOpenAuth={(mode, notice) => {
+                    setAuthNotice(notice ?? null);
+                    setAuthDialogMode(mode);
+                  }}
+                />
+              )}
+              {activeTab === "game" && <WordFlashGameInline />}
             </div>
           )}
         </section>
@@ -274,15 +380,6 @@ export default function DashboardPage() {
           setOauthError(null);
           setAuthRefreshKey((k) => k + 1);
         }}
-      />
-
-      <WorkspaceModeModal
-        open={
-          workspaceHydrated &&
-          !workspacePrefs.onboardingCompleted &&
-          authDialogMode === null
-        }
-        currentMode={workspacePrefs.mode}
       />
     </div>
   );

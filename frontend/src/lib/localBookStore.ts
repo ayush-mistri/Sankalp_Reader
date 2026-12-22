@@ -2,6 +2,7 @@ import type { ReaderHighlight } from "@/components/reader/ReaderWorkspace";
 import type { LibraryBook } from "@/components/library/BookshelfSpines";
 import { parseEpubBlob, type ParsedChapter } from "@/lib/epubParser";
 import { getSampleBook } from "@/lib/sampleBooks";
+import type { BookItem } from "@/lib/types";
 
 export type StickyBandColor = "yellow" | "emerald" | "coral" | "sky";
 
@@ -27,6 +28,7 @@ export interface StickyBand {
 
 export interface StoredLibraryBook extends LibraryBook {
   collection: string;
+  folders?: string[];
   tags: string[];
   favourite: boolean;
   lastRead: string;
@@ -39,6 +41,12 @@ export interface StoredLibraryBook extends LibraryBook {
   contentHash?: string;
   isLocalUpload?: boolean;
   ribbon?: BookRibbon;
+}
+
+export interface LibraryFolder {
+  id: string;
+  name: string;
+  createdAt: string;
 }
 
 export type AddLocalBookResult =
@@ -98,6 +106,7 @@ export interface LibraryStudyItem {
 
 const STORAGE_KEY_BOOKS = "sankalp-library-books-v1";
 const STORAGE_KEY_TRASH = "sankalp-library-trash-v1";
+const STORAGE_KEY_FOLDERS = "sankalp-library-folders-v1";
 const STORAGE_KEY_HIGHLIGHTS_PREFIX = "sankalp-book-highlights-v1:";
 const STORAGE_KEY_RIBBON_PREFIX = "sankalp-book-ribbon-v1:";
 const STORAGE_KEY_BANDS_PREFIX = "sankalp-book-bands-v1:";
@@ -190,7 +199,7 @@ export const INITIAL_DEMO_BOOKS: StoredLibraryBook[] = [
 ];
 
 const SERVER_SNAPSHOT: LibrarySnapshot = {
-  books: INITIAL_DEMO_BOOKS,
+  books: [],
   trash: [],
 };
 
@@ -210,7 +219,7 @@ function ensureClientSnapshot(): LibrarySnapshot {
       const rawBooks = window.localStorage.getItem(STORAGE_KEY_BOOKS);
       const rawTrash = window.localStorage.getItem(STORAGE_KEY_TRASH);
       currentSnapshot = {
-        books: rawBooks ? (JSON.parse(rawBooks) as StoredLibraryBook[]) : INITIAL_DEMO_BOOKS,
+        books: rawBooks ? (JSON.parse(rawBooks) as StoredLibraryBook[]) : [],
         trash: rawTrash ? (JSON.parse(rawTrash) as StoredLibraryBook[]) : [],
       };
     } catch {
@@ -256,6 +265,154 @@ export function subscribeLibrary(callback: () => void): () => void {
 
 export function getLibrarySnapshot(): LibrarySnapshot {
   return ensureClientSnapshot();
+}
+
+const EMPTY_FOLDERS_SNAPSHOT: LibraryFolder[] = [];
+let foldersInitialized = false;
+let currentFoldersSnapshot: LibraryFolder[] = EMPTY_FOLDERS_SNAPSHOT;
+const folderListeners = new Set<() => void>();
+
+function notifyFolderListeners() {
+  folderListeners.forEach((fn) => fn());
+}
+
+function ensureClientFolders(): LibraryFolder[] {
+  if (typeof window === "undefined") return EMPTY_FOLDERS_SNAPSHOT;
+  if (!foldersInitialized) {
+    foldersInitialized = true;
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY_FOLDERS);
+      currentFoldersSnapshot = raw ? (JSON.parse(raw) as LibraryFolder[]) : [];
+    } catch {
+      currentFoldersSnapshot = EMPTY_FOLDERS_SNAPSHOT;
+    }
+  }
+  return currentFoldersSnapshot;
+}
+
+function persistFolders(next: LibraryFolder[]) {
+  currentFoldersSnapshot = next;
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(STORAGE_KEY_FOLDERS, JSON.stringify(next));
+    } catch {
+      // Ignore quota limits
+    }
+  }
+  notifyFolderListeners();
+}
+
+export function subscribeFolders(callback: () => void): () => void {
+  folderListeners.add(callback);
+  if (typeof window !== "undefined") {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY_FOLDERS) {
+        foldersInitialized = false;
+        ensureClientFolders();
+        notifyFolderListeners();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      folderListeners.delete(callback);
+      window.removeEventListener("storage", onStorage);
+    };
+  }
+  return () => {
+    folderListeners.delete(callback);
+  };
+}
+
+export function getFoldersSnapshot(): LibraryFolder[] {
+  return ensureClientFolders();
+}
+
+export function getServerFoldersSnapshot(): LibraryFolder[] {
+  return EMPTY_FOLDERS_SNAPSHOT;
+}
+
+export function createLibraryFolder(name: string): LibraryFolder | null {
+  const trimmed = name.trim();
+  if (!trimmed) return null;
+  const existing = ensureClientFolders();
+  const duplicate = existing.find((f) => f.name.toLowerCase() === trimmed.toLowerCase());
+  if (duplicate) return duplicate;
+  const folder: LibraryFolder = {
+    id: `folder-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    name: trimmed,
+    createdAt: new Date().toISOString(),
+  };
+  persistFolders([...existing, folder]);
+  return folder;
+}
+
+export function renameLibraryFolder(folderId: string, newName: string) {
+  const trimmed = newName.trim();
+  if (!trimmed) return;
+  const existing = ensureClientFolders();
+  persistFolders(
+    existing.map((f) => (f.id === folderId ? { ...f, name: trimmed } : f))
+  );
+}
+
+export function deleteLibraryFolder(folderId: string) {
+  const existing = ensureClientFolders();
+  persistFolders(existing.filter((f) => f.id !== folderId));
+  const snap = ensureClientSnapshot();
+  persistSnapshot({
+    books: snap.books.map((b) =>
+      b.folders?.includes(folderId)
+        ? { ...b, folders: b.folders.filter((id) => id !== folderId) }
+        : b
+    ),
+    trash: snap.trash,
+  });
+}
+
+export function copyBookToFolder(bookId: string, folderId: string) {
+  const snap = ensureClientSnapshot();
+  persistSnapshot({
+    books: snap.books.map((b) => {
+      if (b.id !== bookId) return b;
+      const current = b.folders ?? [];
+      if (current.includes(folderId)) return b;
+      return { ...b, folders: [...current, folderId] };
+    }),
+    trash: snap.trash,
+  });
+}
+
+export function moveBookToFolder(
+  bookId: string,
+  targetFolderId: string,
+  fromFolderId?: string | null
+) {
+  const snap = ensureClientSnapshot();
+  persistSnapshot({
+    books: snap.books.map((b) => {
+      if (b.id !== bookId) return b;
+      const withoutSource = fromFolderId
+        ? (b.folders ?? []).filter((id) => id !== fromFolderId)
+        : (b.folders ?? []);
+      const nextFolders = withoutSource.includes(targetFolderId)
+        ? withoutSource
+        : [...withoutSource, targetFolderId];
+      return { ...b, folders: nextFolders };
+    }),
+    trash: snap.trash,
+  });
+}
+
+export function removeBookFromFolder(bookId: string, folderId: string) {
+  const snap = ensureClientSnapshot();
+  persistSnapshot({
+    books: snap.books.map((b) =>
+      b.id === bookId
+        ? { ...b, folders: (b.folders ?? []).filter((id) => id !== folderId) }
+        : b
+    ),
+    trash: snap.trash,
+  });
 }
 
 export function getServerLibrarySnapshot(): LibrarySnapshot {
@@ -904,15 +1061,21 @@ export function getServerReadingStatsSnapshot(): ReadingStatsSnapshot {
   return SERVER_STATS_SNAPSHOT;
 }
 
-function computeConsecutiveStreak(days: Record<string, DailyReadingStats>): number {
+export const MAX_HUMAN_WPM = 650;
+
+function computeConsecutiveStreak(
+  days: Record<string, DailyReadingStats>,
+  dailyGoalPages = 20
+): number {
+  const goal = Math.max(1, dailyGoalPages);
   const todayKey = getLocalDateKey();
-  const hasToday = (days[todayKey]?.pagesRead ?? 0) > 0 || (days[todayKey]?.activeSeconds ?? 0) >= 60;
+  const hasToday = (days[todayKey]?.pagesRead ?? 0) >= goal;
   let offset = hasToday ? 0 : -1;
   let streak = 0;
   while (offset > -365) {
     const key = getOffsetDateKey(offset);
     const entry = days[key];
-    if (!entry || (entry.pagesRead <= 0 && entry.activeSeconds < 60)) {
+    if (!entry || entry.pagesRead < goal) {
       break;
     }
     streak++;
@@ -961,7 +1124,7 @@ export function recordReadingActivity(delta: {
       cardsReviewed: prev.cardsReviewed + Math.max(0, Math.round(cards)),
     },
   };
-  const streak = computeConsecutiveStreak(nextDays);
+  const streak = computeConsecutiveStreak(nextDays, snap.dailyGoalPages);
   persistReadingStats({
     ...snap,
     bestStreakDays: Math.max(snap.bestStreakDays, streak),
@@ -1005,14 +1168,27 @@ const SERVER_WEEK_DAYS = Array.from({ length: 7 }, (_, i) => ({
   isToday: i === 6,
 }));
 
+const SERVER_MONTH_DAYS = Array.from({ length: 30 }, (_, i) => ({
+  date: `seed-m-${i}`,
+  label: "",
+  shortDate: "",
+  pagesRead: 0,
+  minutesRead: 0,
+  wpm: 0,
+  isToday: i === 29,
+}));
+
 export function computeReadingMetrics(stats: ReadingStatsSnapshot) {
   if (typeof window === "undefined" || stats === SERVER_STATS_SNAPSHOT) {
     return {
       today: EMPTY_SERVER_TODAY,
       todayFormatted: "",
       weekDays: SERVER_WEEK_DAYS,
+      monthDays: SERVER_MONTH_DAYS,
       weekPages: 0,
       weekMinutes: 0,
+      monthPages: 0,
+      monthMinutes: 0,
       totalWords: 0,
       totalMinutes: 0,
       totalHighlights: 0,
@@ -1051,7 +1227,7 @@ export function computeReadingMetrics(stats: ReadingStatsSnapshot) {
     const pages = entry?.pagesRead ?? 0;
     const secs = entry?.activeSeconds ?? 0;
     const words = entry?.wordsRead ?? 0;
-    const wpm = secs >= 15 && words >= 30 ? Math.min(620, Math.max(70, Math.round((words / secs) * 60))) : 0;
+    const wpm = secs >= 15 && words >= 30 ? Math.min(MAX_HUMAN_WPM, Math.max(70, Math.round((words / secs) * 60))) : 0;
     return {
       date: key,
       label: WEEKDAY_SHORT[d.getDay()],
@@ -1066,6 +1242,30 @@ export function computeReadingMetrics(stats: ReadingStatsSnapshot) {
   const weekPages = weekDays.reduce((s, d) => s + d.pagesRead, 0);
   const weekMinutes = weekDays.reduce((s, d) => s + d.minutesRead, 0);
 
+  const monthDays = Array.from({ length: 30 }, (_, i) => {
+    const offset = i - 29;
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    const key = getLocalDateKey(d);
+    const entry = stats.days[key];
+    const pages = entry?.pagesRead ?? 0;
+    const secs = entry?.activeSeconds ?? 0;
+    const words = entry?.wordsRead ?? 0;
+    const wpm = secs >= 15 && words >= 30 ? Math.min(MAX_HUMAN_WPM, Math.max(70, Math.round((words / secs) * 60))) : 0;
+    return {
+      date: key,
+      label: String(d.getDate()),
+      shortDate: `${d.getDate()} ${MONTH_SHORT[d.getMonth()]}`,
+      pagesRead: pages,
+      minutesRead: Math.round(secs / 60),
+      wpm,
+      isToday: offset === 0,
+    };
+  });
+
+  const monthPages = monthDays.reduce((s, d) => s + d.pagesRead, 0);
+  const monthMinutes = monthDays.reduce((s, d) => s + d.minutesRead, 0);
+
   const allEntries = Object.values(stats.days);
   const totalWords = allEntries.reduce((s, d) => s + d.wordsRead, 0);
   const totalSeconds = allEntries.reduce((s, d) => s + d.activeSeconds, 0);
@@ -1073,7 +1273,9 @@ export function computeReadingMetrics(stats: ReadingStatsSnapshot) {
   const totalBands = allEntries.reduce((s, d) => s + d.bandsAdded, 0);
 
   const calcWpm = (words: number, secs: number) =>
-    secs >= 15 && words >= 30 ? Math.min(620, Math.max(70, Math.round((words / secs) * 60))) : 0;
+    secs >= 15 && words >= 30
+      ? Math.min(MAX_HUMAN_WPM, Math.max(70, Math.round((words / secs) * 60)))
+      : 0;
 
   const overallWpm = calcWpm(totalWords, totalSeconds);
   const todayWpm = calcWpm(today.wordsRead, today.activeSeconds);
@@ -1089,15 +1291,19 @@ export function computeReadingMetrics(stats: ReadingStatsSnapshot) {
       : 0;
 
   const pagesPerHour = activeWpm > 0 ? Math.max(12, Math.round((activeWpm * 60) / 260)) : 0;
-  const currentStreakDays = computeConsecutiveStreak(stats.days);
-  const todayGoalDone = today.pagesRead > 0 || today.activeSeconds >= 60;
+  const dailyGoal = Math.max(1, stats.dailyGoalPages);
+  const currentStreakDays = computeConsecutiveStreak(stats.days, dailyGoal);
+  const todayGoalDone = today.pagesRead >= dailyGoal;
 
   return {
     today,
     todayFormatted,
     weekDays,
+    monthDays,
     weekPages,
     weekMinutes,
+    monthPages,
+    monthMinutes,
     totalWords,
     totalMinutes: Math.round(totalSeconds / 60),
     totalHighlights,
@@ -1473,4 +1679,246 @@ export async function loadLocalBookContent(bookId: string): Promise<ResolvedBook
     ribbon,
     stickyBands,
   };
+}
+
+export function clearAllLocalUserData(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(STORAGE_KEY_BOOKS);
+    window.localStorage.removeItem(STORAGE_KEY_TRASH);
+    window.localStorage.removeItem(STORAGE_KEY_FOLDERS);
+    window.localStorage.removeItem(STORAGE_KEY_STATS);
+    window.localStorage.removeItem(STORAGE_KEY_STATS_LEGACY);
+
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (
+        k &&
+        (k.startsWith(STORAGE_KEY_HIGHLIGHTS_PREFIX) ||
+          k.startsWith(STORAGE_KEY_RIBBON_PREFIX) ||
+          k.startsWith(STORAGE_KEY_BANDS_PREFIX))
+      ) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      window.localStorage.removeItem(k);
+    }
+  } catch {
+    // Ignore storage removal errors
+  }
+
+  try {
+    if ("indexedDB" in window) {
+      window.indexedDB.deleteDatabase(IDB_NAME);
+    }
+  } catch {
+    // Ignore IndexedDB errors
+  }
+
+  initialized = false;
+  foldersInitialized = false;
+  statsInitialized = false;
+  currentSnapshot = { books: [], trash: [] };
+  currentFoldersSnapshot = EMPTY_FOLDERS_SNAPSHOT;
+  currentStatsSnapshot = createInitialClientStats();
+  notifyListeners();
+  notifyFolderListeners();
+  notifyStatsListeners();
+}
+
+export function syncCloudBooksToStore(cloudBooks: BookItem[]): void {
+  if (typeof window === "undefined") return;
+  const snap = ensureClientSnapshot();
+  const existingMap = new Map(snap.books.map((b) => [b.id, b]));
+  const trashIds = new Set(snap.trash.map((b) => b.id));
+
+  const synced: StoredLibraryBook[] = cloudBooks
+    .filter((cb) => !trashIds.has(cb.id))
+    .map((cb) => {
+      const prev = existingMap.get(cb.id);
+      return {
+        id: cb.id,
+        title: cb.title,
+        author: cb.author,
+        format: cb.format,
+        originalFileName: cb.originalFileName,
+        sizeBytes: cb.sizeBytes,
+        createdAtUtc: cb.createdAtUtc,
+        progressPercent: prev?.progressPercent ?? 0,
+        status: prev?.status ?? "unread",
+        currentPage: prev?.currentPage,
+        totalPages: prev?.totalPages,
+        coverDataUrl: prev?.coverDataUrl,
+        lastRead: prev?.lastRead ?? "Uploaded",
+        lastOpenedAt: prev?.lastOpenedAt ?? new Date(cb.createdAtUtc).getTime(),
+        highlightsCount: prev?.highlightsCount ?? 0,
+        stickyBandsCount: prev?.stickyBandsCount ?? 0,
+        hasRibbon: prev?.hasRibbon,
+        ribbonMode: prev?.ribbonMode,
+        ribbonLabel: prev?.ribbonLabel,
+        collection: prev?.collection ?? "My Books",
+        folders: prev?.folders ?? [],
+        tags: prev?.tags ?? [],
+        favourite: prev?.favourite ?? false,
+      };
+    });
+
+  const localOnly = snap.books.filter((b) => b.id.startsWith("local-"));
+  persistSnapshot({
+    books: [...synced, ...localOnly],
+    trash: snap.trash,
+  });
+}
+
+export interface SyncedBookMetaEntry {
+  folders?: string[];
+  favourite?: boolean;
+  progressPercent?: number;
+  status?: "reading" | "unread" | "finished";
+  currentPage?: number;
+  totalPages?: number;
+  lastRead?: string;
+  lastOpenedAt?: number;
+  highlightsCount?: number;
+  stickyBandsCount?: number;
+  hasRibbon?: boolean;
+  ribbonMode?: "auto" | "pinned";
+  ribbonLabel?: string;
+  highlights?: ReaderHighlight[];
+  stickyBands?: StickyBand[];
+  ribbon?: BookRibbon | null;
+}
+
+export function exportBookMetaMap(): Record<string, SyncedBookMetaEntry> {
+  if (typeof window === "undefined") return {};
+  const snap = ensureClientSnapshot();
+  const map: Record<string, SyncedBookMetaEntry> = {};
+
+  for (const book of snap.books) {
+    let highlights: ReaderHighlight[] | undefined;
+    let stickyBands: StickyBand[] | undefined;
+    let ribbon: BookRibbon | null | undefined;
+    try {
+      const rawHl = window.localStorage.getItem(`${STORAGE_KEY_HIGHLIGHTS_PREFIX}${book.id}`);
+      if (rawHl) highlights = JSON.parse(rawHl) as ReaderHighlight[];
+      const rawBands = window.localStorage.getItem(`${STORAGE_KEY_BANDS_PREFIX}${book.id}`);
+      if (rawBands) stickyBands = JSON.parse(rawBands) as StickyBand[];
+      const rawRibbon = window.localStorage.getItem(`${STORAGE_KEY_RIBBON_PREFIX}${book.id}`);
+      if (rawRibbon) ribbon = JSON.parse(rawRibbon) as BookRibbon;
+    } catch {
+      // Ignore malformed per-book cache
+    }
+
+    map[book.id] = {
+      folders: book.folders ?? [],
+      favourite: book.favourite,
+      progressPercent: book.progressPercent,
+      status: book.status,
+      currentPage: book.currentPage,
+      totalPages: book.totalPages,
+      lastRead: book.lastRead,
+      lastOpenedAt: book.lastOpenedAt,
+      highlightsCount: book.highlightsCount,
+      stickyBandsCount: book.stickyBandsCount,
+      hasRibbon: book.hasRibbon,
+      ribbonMode: book.ribbonMode,
+      ribbonLabel: book.ribbonLabel,
+      highlights,
+      stickyBands,
+      ribbon,
+    };
+  }
+
+  return map;
+}
+
+export function hydrateWorkspaceStoresFromCloud(payload: {
+  readingStatsJson?: string;
+  foldersJson?: string;
+  bookMetaJson?: string;
+}): void {
+  if (typeof window === "undefined") return;
+
+  if (payload.readingStatsJson && payload.readingStatsJson !== "{}") {
+    try {
+      const parsed = JSON.parse(payload.readingStatsJson) as Partial<ReadingStatsSnapshot>;
+      if (parsed && typeof parsed === "object" && parsed.days) {
+        const merged: ReadingStatsSnapshot = {
+          dailyGoalPages: parsed.dailyGoalPages ?? 20,
+          dailyMinutesGoal: parsed.dailyMinutesGoal ?? 25,
+          targetWpm: parsed.targetWpm ?? 220,
+          bestStreakDays: parsed.bestStreakDays ?? 0,
+          days: parsed.days,
+        };
+        persistReadingStats(merged);
+      }
+    } catch {
+      // Ignore malformed stats JSON
+    }
+  }
+
+  if (payload.foldersJson && payload.foldersJson !== "[]") {
+    try {
+      const parsed = JSON.parse(payload.foldersJson) as LibraryFolder[];
+      if (Array.isArray(parsed)) {
+        persistFolders(parsed);
+      }
+    } catch {
+      // Ignore malformed folders JSON
+    }
+  }
+
+  if (payload.bookMetaJson && payload.bookMetaJson !== "{}") {
+    try {
+      const metaMap = JSON.parse(payload.bookMetaJson) as Record<string, SyncedBookMetaEntry>;
+      const snap = ensureClientSnapshot();
+      const nextBooks = snap.books.map((book) => {
+        const m = metaMap[book.id];
+        if (!m) return book;
+        try {
+          if (Array.isArray(m.highlights)) {
+            window.localStorage.setItem(
+              `${STORAGE_KEY_HIGHLIGHTS_PREFIX}${book.id}`,
+              JSON.stringify(m.highlights)
+            );
+          }
+          if (Array.isArray(m.stickyBands)) {
+            window.localStorage.setItem(
+              `${STORAGE_KEY_BANDS_PREFIX}${book.id}`,
+              JSON.stringify(m.stickyBands)
+            );
+          }
+          if (m.ribbon) {
+            window.localStorage.setItem(
+              `${STORAGE_KEY_RIBBON_PREFIX}${book.id}`,
+              JSON.stringify(m.ribbon)
+            );
+          }
+        } catch {
+          // Ignore quota errors
+        }
+        return {
+          ...book,
+          folders: m.folders ?? book.folders ?? [],
+          favourite: m.favourite ?? book.favourite,
+          progressPercent: m.progressPercent ?? book.progressPercent,
+          status: m.status ?? book.status,
+          currentPage: m.currentPage ?? book.currentPage,
+          totalPages: m.totalPages ?? book.totalPages,
+          lastRead: m.lastRead ?? book.lastRead,
+          lastOpenedAt: m.lastOpenedAt ?? book.lastOpenedAt,
+          highlightsCount: m.highlightsCount ?? book.highlightsCount,
+          stickyBandsCount: m.stickyBandsCount ?? book.stickyBandsCount,
+          hasRibbon: m.hasRibbon ?? book.hasRibbon,
+          ribbonMode: m.ribbonMode ?? book.ribbonMode,
+          ribbonLabel: m.ribbonLabel ?? book.ribbonLabel,
+        };
+      });
+      persistSnapshot({ books: nextBooks, trash: snap.trash });
+    } catch {
+      // Ignore malformed book meta JSON
+    }
+  }
 }

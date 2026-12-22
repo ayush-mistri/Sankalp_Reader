@@ -14,6 +14,7 @@ using SankalpReader.Api.Infrastructure.Persistence;
 using SankalpReader.Api.Infrastructure.Persistence.Entities;
 using SankalpReader.Api.Infrastructure.Storage;
 using SankalpReader.Api.Modules.Auth;
+using SankalpReader.Api.Modules.Billing;
 using Serilog;
 
 Log.Logger = new LoggerConfiguration()
@@ -55,30 +56,26 @@ try
     builder.Services.Configure<R2Options>(builder.Configuration.GetSection(R2Options.SectionName));
     builder.Services.Configure<ResendOptions>(builder.Configuration.GetSection(ResendOptions.SectionName));
     builder.Services.Configure<GoogleAuthOptions>(builder.Configuration.GetSection(GoogleAuthOptions.SectionName));
+    builder.Services.Configure<RazorpayOptions>(builder.Configuration.GetSection(RazorpayOptions.SectionName));
 
-    // PostgreSQL (Neon) via EF Core, with temporary InMemory fallback when DefaultConnection is empty
+    // PostgreSQL (Neon / Local) via EF Core
     var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+    if (string.IsNullOrWhiteSpace(connectionString))
+    {
+        throw new InvalidOperationException("ConnectionStrings:DefaultConnection must be configured for PostgreSQL.");
+    }
+
     builder.Services.AddDbContext<AppDbContext>(options =>
     {
-        if (string.IsNullOrWhiteSpace(connectionString))
+        options.UseNpgsql(connectionString, npgsql =>
         {
-            options.UseInMemoryDatabase("SankalpReaderDev")
-                   .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning));
-        }
-        else
-        {
-            options.UseNpgsql(connectionString, npgsql =>
-            {
-                npgsql.EnableRetryOnFailure(maxRetryCount: 3);
-            });
-        }
+            npgsql.EnableRetryOnFailure(maxRetryCount: 3);
+        });
     });
 
     // Auth & JWT
     var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
-    var signingKey = string.IsNullOrWhiteSpace(jwtOptions.SigningKey)
-        ? "dev-only-insecure-key-replace-in-production-32chars"
-        : jwtOptions.SigningKey;
+    var signingKey = JwtTokenService.ResolveSigningKey(jwtOptions, builder.Environment);
 
     builder.Services
         .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -166,6 +163,7 @@ try
     builder.Services.AddScoped<JwtTokenService>();
     builder.Services.AddHttpClient<IEmailService, ResendEmailService>();
     builder.Services.AddHttpClient<GoogleOAuthService>();
+    builder.Services.AddHttpClient<RazorpayService>();
     var r2Options = builder.Configuration.GetSection(R2Options.SectionName).Get<R2Options>() ?? new R2Options();
     if (r2Options.IsConfigured)
     {

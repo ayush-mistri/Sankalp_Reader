@@ -5,6 +5,12 @@ import { useSyncExternalStore } from "react";
 export type WorkspaceMode = "reader" | "student" | "custom";
 
 export type WorkspaceFeatureKey =
+  | "sidebarWordFlash"
+  | "dashboardStreak"
+  | "dashboardGoal"
+  | "dashboardFocus"
+  | "dashboardWordFlash"
+  | "dashboardRecentBooks"
   | "highlightsNotes"
   | "flashcardsRevision"
   | "speedStats"
@@ -22,8 +28,11 @@ export interface WorkspacePrefsSnapshot {
   updatedAt: string;
 }
 
+export type WorkspaceFeatureCategory = "sidebar" | "dashboard" | "reader";
+
 export interface WorkspaceFeatureMeta {
   key: WorkspaceFeatureKey;
+  category: WorkspaceFeatureCategory;
   label: string;
   description: string;
 }
@@ -32,10 +41,16 @@ export const WORKSPACE_STORAGE_KEY = "sankalp-workspace-mode-v1";
 const WORKSPACE_EVENT = "sankalp-workspace-mode-change";
 
 /** Set to false when Phase 2 Study Desk (notes, flashcards, stats, bands) is ready to launch. */
-export const STUDY_MODE_COMING_SOON = true;
+export const STUDY_MODE_COMING_SOON = false;
 
 export const READER_FEATURES: WorkspaceFeatures = {
-  highlightsNotes: false,
+  sidebarWordFlash: true,
+  dashboardStreak: true,
+  dashboardGoal: true,
+  dashboardFocus: true,
+  dashboardWordFlash: true,
+  dashboardRecentBooks: true,
+  highlightsNotes: true,
   flashcardsRevision: false,
   speedStats: false,
   stickyBands: false,
@@ -44,47 +59,94 @@ export const READER_FEATURES: WorkspaceFeatures = {
 };
 
 export const STUDENT_FEATURES: WorkspaceFeatures = {
+  sidebarWordFlash: true,
+  dashboardStreak: true,
+  dashboardGoal: true,
+  dashboardFocus: true,
+  dashboardWordFlash: true,
+  dashboardRecentBooks: true,
   highlightsNotes: true,
-  flashcardsRevision: true,
+  flashcardsRevision: false,
   speedStats: true,
   stickyBands: true,
-  collectionsTags: true,
+  collectionsTags: false,
   pdfOcr: true,
 };
 
 export const WORKSPACE_FEATURE_META: WorkspaceFeatureMeta[] = [
   {
+    key: "sidebarWordFlash",
+    category: "sidebar",
+    label: "Word Flash tab",
+    description:
+      "Show the Word Flash focus & streak game in the left sidebar navigation.",
+  },
+  {
+    key: "dashboardStreak",
+    category: "dashboard",
+    label: "Reading streak card",
+    description:
+      "Show your consecutive daily-goal streak and 7D/30D activity tracker on Overview.",
+  },
+  {
+    key: "speedStats",
+    category: "dashboard",
+    label: "Reading speed & rhythm",
+    description:
+      "Show the Reading speed (WPM) gauge and Weekly/Monthly rhythm chart on Overview.",
+  },
+  {
+    key: "dashboardGoal",
+    category: "dashboard",
+    label: "Daily goal ring",
+    description:
+      "Show today's page target ring and quick goal presets (10p / 20p / 35p / 50p).",
+  },
+  {
+    key: "dashboardFocus",
+    category: "dashboard",
+    label: "Deep focus card",
+    description:
+      "Show today's logged focus time, words read, and highlight/band counts.",
+  },
+  {
+    key: "dashboardWordFlash",
+    category: "dashboard",
+    label: "Word Flash streak card",
+    description:
+      "Show your Word Flash game streak, accuracy, and quick Play link on Overview.",
+  },
+  {
+    key: "dashboardRecentBooks",
+    category: "dashboard",
+    label: "Recent books shelf",
+    description:
+      "Show your 3D oak bookcase of recent titles on the Overview page.",
+  },
+  {
     key: "highlightsNotes",
+    category: "reader",
     label: "Ink highlights & margin notes",
     description:
       "Show the 18-ink highlighter palette, selection note creator, and slide margin notes drawer inside the reader.",
   },
   {
-    key: "flashcardsRevision",
-    label: "Flashcards & daily revision",
-    description:
-      "Show Active Recall flashcards, SM-2 revision queue, and one-click card creation from book selections.",
-  },
-  {
-    key: "speedStats",
-    label: "Reading speed & focus analytics",
-    description:
-      "Show Reading speed (WPM), Deep focus sessions, and Weekly reading rhythm insights on Overview.",
-  },
-  {
     key: "stickyBands",
+    category: "reader",
     label: "Writable sticky bands",
     description:
       "Enable physical-style removable sticky index bands you can write notes on and pin to any slide.",
   },
   {
-    key: "collectionsTags",
-    label: "Collections, topics & note counts",
+    key: "flashcardsRevision",
+    category: "reader",
+    label: "Flashcards & daily revision",
     description:
-      "Show study collection filters and per-book note counters across the Library.",
+      "Show Active Recall flashcards, SM-2 revision queue, and one-click card creation from book selections.",
   },
   {
     key: "pdfOcr",
+    category: "reader",
     label: "PDF text & study conversion prompt",
     description:
       "Show scanned PDF study extraction notices when opening image-based PDFs.",
@@ -101,9 +163,9 @@ const SERVER_WORKSPACE_PREFS: WorkspacePrefsSnapshot = {
 };
 
 const CLIENT_UNCONFIGURED_PREFS: WorkspacePrefsSnapshot = {
-  mode: STUDY_MODE_COMING_SOON ? "reader" : "student",
-  features: STUDY_MODE_COMING_SOON ? READER_FEATURES : STUDENT_FEATURES,
-  onboardingCompleted: STUDY_MODE_COMING_SOON,
+  mode: "student",
+  features: STUDENT_FEATURES,
+  onboardingCompleted: true,
   studyHintDismissed: false,
   updatedAt: "2026-01-01T00:00:00.000Z",
 };
@@ -143,6 +205,30 @@ function normalizeFeatures(
   fallback: WorkspaceFeatures,
 ): WorkspaceFeatures {
   return {
+    sidebarWordFlash:
+      typeof rawFeatures?.sidebarWordFlash === "boolean"
+        ? rawFeatures.sidebarWordFlash
+        : fallback.sidebarWordFlash,
+    dashboardStreak:
+      typeof rawFeatures?.dashboardStreak === "boolean"
+        ? rawFeatures.dashboardStreak
+        : fallback.dashboardStreak,
+    dashboardGoal:
+      typeof rawFeatures?.dashboardGoal === "boolean"
+        ? rawFeatures.dashboardGoal
+        : fallback.dashboardGoal,
+    dashboardFocus:
+      typeof rawFeatures?.dashboardFocus === "boolean"
+        ? rawFeatures.dashboardFocus
+        : fallback.dashboardFocus,
+    dashboardWordFlash:
+      typeof rawFeatures?.dashboardWordFlash === "boolean"
+        ? rawFeatures.dashboardWordFlash
+        : fallback.dashboardWordFlash,
+    dashboardRecentBooks:
+      typeof rawFeatures?.dashboardRecentBooks === "boolean"
+        ? rawFeatures.dashboardRecentBooks
+        : fallback.dashboardRecentBooks,
     highlightsNotes:
       typeof rawFeatures?.highlightsNotes === "boolean"
         ? rawFeatures.highlightsNotes
@@ -168,6 +254,16 @@ function normalizeFeatures(
         ? rawFeatures.pdfOcr
         : fallback.pdfOcr,
   };
+}
+
+export function resetWorkspaceDefaults(): void {
+  writeWorkspacePrefs({
+    mode: "student",
+    features: { ...STUDENT_FEATURES },
+    onboardingCompleted: true,
+    studyHintDismissed: false,
+    updatedAt: new Date().toISOString(),
+  });
 }
 
 function emitWorkspaceChange(): void {

@@ -18,6 +18,7 @@ public sealed class AppDbContext : DbContext
     public DbSet<Highlight> Highlights => Set<Highlight>();
     public DbSet<Bookmark> Bookmarks => Set<Bookmark>();
     public DbSet<ReadingProgress> ReadingProgresses => Set<ReadingProgress>();
+    public DbSet<UserWorkspaceState> UserWorkspaceStates => Set<UserWorkspaceState>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -79,6 +80,10 @@ public sealed class AppDbContext : DbContext
             entity.Property(po => po.CouponCode).HasMaxLength(32);
             entity.Property(po => po.PayerEmail).IsRequired().HasMaxLength(320);
             entity.Property(po => po.Status).IsRequired().HasMaxLength(48);
+            entity.Property(po => po.GatewayOrderId).HasMaxLength(128);
+            entity.Property(po => po.GatewayPaymentId).HasMaxLength(128);
+            entity.Property(po => po.GatewaySignature).HasMaxLength(256);
+            entity.HasIndex(po => po.GatewayOrderId);
             entity.HasIndex(po => new { po.UserId, po.CreatedAtUtc });
             entity.HasOne(po => po.User)
                   .WithMany(u => u.PaymentOrders)
@@ -93,6 +98,21 @@ public sealed class AppDbContext : DbContext
             entity.HasOne(us => us.User)
                   .WithOne(u => u.Storage)
                   .HasForeignKey<UserStorage>(us => us.UserId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<UserWorkspaceState>(entity =>
+        {
+            entity.ToTable("UserWorkspaceStates");
+            entity.HasKey(ws => ws.UserId);
+            entity.Property(ws => ws.ReadingStatsJson).IsRequired();
+            entity.Property(ws => ws.FoldersJson).IsRequired();
+            entity.Property(ws => ws.BookMetaJson).IsRequired();
+            entity.Property(ws => ws.WordGameJson).IsRequired();
+            entity.Property(ws => ws.PreferencesJson).IsRequired();
+            entity.HasOne(ws => ws.User)
+                  .WithOne()
+                  .HasForeignKey<UserWorkspaceState>(ws => ws.UserId)
                   .OnDelete(DeleteBehavior.Cascade);
         });
 

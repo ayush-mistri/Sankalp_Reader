@@ -64,7 +64,7 @@ public sealed class AdminController : ControllerBase
         var paymentOrdersCount = await _db.PaymentOrders.CountAsync(cancellationToken);
         var databaseConnected = await _db.Database.CanConnectAsync(cancellationToken);
 
-        var databaseMode = _db.Database.IsInMemory() ? "in-memory" : "postgresql";
+        const string databaseMode = "postgresql";
         var storageMode = _r2Options.IsConfigured ? "cloudflare-r2" : "local-disk";
         var emailConfigured = !string.IsNullOrWhiteSpace(_resendOptions.ApiKey);
         var googleOAuthConfigured =

@@ -5,19 +5,19 @@ const STEPS = [
     num: "I",
     title: "Upload your library",
     icon: Upload,
-    text: "Drop any PDF, EPUB, or TXT file into your private 100 MB vault with automatic cover & page previews.",
+    text: "Add any PDF, EPUB, or TXT book to your private cloud vault in seconds.",
   },
   {
     num: "II",
     title: "Browse & preview",
     icon: Eye,
-    text: "Explore your 3D solid-wood oak bookcase and click any book spine to preview its cover and opening page.",
+    text: "Explore your personal bookcase and preview any title before diving in.",
   },
   {
     num: "III",
     title: "Read & resume seamlessly",
     icon: Bookmark,
-    text: "Switch cleanly between Slides, Scroll, or PDF Page View—with Search, Dictionary, Read Aloud, and Silk Ribbon auto-resume.",
+    text: "Enjoy distraction-free reading with audio playback, search, and automatic progress sync.",
   },
 ];
 

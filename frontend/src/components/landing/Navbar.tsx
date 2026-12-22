@@ -10,6 +10,7 @@ import { AuthDialog } from "@/components/auth/AuthDialog";
 import { UserAvatar } from "@/components/auth/UserAvatar";
 import { useAuthSession } from "@/lib/useAuthSession";
 import { useOAuthError } from "@/lib/useOAuthError";
+import { useScrollLock } from "@/lib/useScrollLock";
 
 const NAV_LINKS = [
   { href: "#features", label: "Features" },
@@ -24,6 +25,7 @@ export function Navbar() {
   const { user } = useAuthSession();
   const [open, setOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
+  useScrollLock(open);
   const [oauthError, setOauthError] = useState<string | null>(null);
 
   useOAuthError("/", (err) => {
@@ -82,12 +84,6 @@ export function Navbar() {
                 Log in
               </button>
             )}
-            <Link
-              href="/dashboard"
-              className="inline-flex min-h-[40px] items-center whitespace-nowrap rounded-[10px] bg-[var(--accent)] px-4 text-[13px] font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
-            >
-              Open Reading Desk
-            </Link>
           </div>
 
           <div className="lg:hidden flex shrink-0 items-center gap-2">
@@ -103,9 +99,16 @@ export function Navbar() {
             </button>
           </div>
         </div>
+      </header>
 
-        {open && (
-          <div className="lg:hidden max-h-[calc(100dvh-4.5rem)] overflow-y-auto border-t border-[var(--border)] bg-[var(--surface)] px-4 sm:px-7 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-2 shadow-[var(--shadow-lift)]">
+      {open && (
+        <>
+          <div
+            className="lg:hidden fixed inset-0 top-[4.5rem] z-40 cursor-pointer bg-black/60 backdrop-blur-[2px]"
+            onClick={() => setOpen(false)}
+            aria-hidden="true"
+          />
+          <div className="lg:hidden fixed left-0 right-0 top-[4.5rem] z-50 max-h-[calc(100dvh-4.5rem)] overflow-y-auto border-b border-t border-[var(--border)] bg-[var(--surface)]/98 px-4 sm:px-7 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-2 shadow-[var(--shadow-lift)] backdrop-blur-md">
             {NAV_LINKS.map((link) => (
               <a
                 key={link.href}
@@ -143,17 +146,10 @@ export function Navbar() {
                   Log in
                 </button>
               )}
-              <Link
-                href="/dashboard"
-                onClick={() => setOpen(false)}
-                className="inline-flex min-h-[42px] items-center justify-center rounded-[10px] bg-[var(--accent)] px-4 text-[13px] font-semibold text-[var(--accent-fg)]"
-              >
-                Open Reading Desk
-              </Link>
             </div>
           </div>
-        )}
-      </header>
+        </>
+      )}
 
       <AuthDialog
         open={authOpen}

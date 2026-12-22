@@ -10,15 +10,15 @@ const FAQS = [
   },
   {
     q: "Which file types work?",
-    a: "PDF, EPUB, and TXT work right now in Slides, Scroll, and crisp PDF Page View.",
+    a: "PDF, EPUB, and TXT work seamlessly with comfortable reading layouts and crisp document rendering.",
   },
   {
     q: "Do you sell books?",
     a: "No. You bring your own books and documents—we never host, sell, or distribute copyrighted files.",
   },
   {
-    q: "When is Study Desk (highlights, sticky bands & flashcards) arriving?",
-    a: "Just Read mode is active today. Study Desk tools—18-ink highlights, margin notes, writable sticky bands, speed stats, and SM-2 flashcards—are launching in Phase 2 using the exact same vault.",
+    q: "Can I organize books into folders and customize my dashboard?",
+    a: "Yes. Every uploaded book stays on your main 3D oak shelf, and you can create custom folders to organize books by subject or exam. In Settings & Preferences, you can also toggle sidebar tabs, dashboard cards, and reader tools anytime.",
   },
   {
     q: "What happens if I hit my storage limit?",
@@ -26,7 +26,7 @@ const FAQS = [
   },
   {
     q: "Does my reading progress follow me?",
-    a: "Yes. Your Silk Ribbon bookmark, page progress, and daily reading goal keep your exact place ready whenever you open Sankalp Reader.",
+    a: "Yes. Your current page, reading progress, and daily goals stay synced whenever you return to Sankalp Reader.",
   },
 ];
 

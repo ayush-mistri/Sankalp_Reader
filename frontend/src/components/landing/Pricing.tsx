@@ -9,22 +9,26 @@ import { useAuthSession } from "@/lib/useAuthSession";
 import type { BillingPlanId } from "@/lib/types";
 
 const FREE_ITEMS = [
-  "Free forever — no credit card required",
-  "100 MB of private vault storage (files up to 25 MB)",
-  "3D oak bookcase & interactive page preview dialog",
-  "Slides, Scroll & PDF Page View modes",
-  "Silk Ribbon bookmark & auto-resume",
-  "Full-book search, Contents, Dictionary & Read Aloud",
-  "Daily page goals & streak tracking",
+  "Full access to all reading features for 7 days",
+  "100 MB private cloud storage (up to 25 MB per file)",
+  "Clean reading across PDF, EPUB, and TXT",
+  "Audio reading, search, and reading progress sync",
+  "No credit card required",
 ];
 
-const PREMIUM_ITEMS = [
-  "5 GB of private vault storage (files up to 50 MB)",
-  "Everything in Just Read mode unlocked at scale",
-  "Google & Email multi-device vault sync",
-  "18-ink highlights, margin notes & sticky bands (Study Desk · Soon)",
-  "SM-2 flashcards & daily revision queue (Study Desk · Soon)",
-  "Anki, Notion, Obsidian & Kindle tools (Study Desk · Soon)",
+const MONTHLY_ITEMS = [
+  "5 GB private cloud storage (up to 50 MB per file)",
+  "Uninterrupted access after your 7-day trial",
+  "Seamless sync across all your devices",
+  "Automatic access to new features & study tools as they launch",
+  "Switch or cancel anytime",
+];
+
+const SIX_MONTH_ITEMS = [
+  "Everything in Monthly for 6 full months",
+  "5 GB private cloud storage (up to 50 MB per file)",
+  "One simple payment — no monthly renewals",
+  "Automatic access to all upcoming updates & tools",
 ];
 
 export function Pricing() {
@@ -54,21 +58,20 @@ export function Pricing() {
           Fair prices, built for readers
         </h2>
         <p className="mt-1.5 text-[15px] text-[var(--muted)]">
-          Start free forever at ₹0 ($0). Upgrade to ₹99 ($1.29)/month or save with ₹499 ($5.99)
-          for 6 months.
+          Try every feature free for 7 days with a 100 MB starter vault. Upgrade to unlock 5 GB storage and uninterrupted access from ₹99 ($1.29)/month.
         </p>
 
         <div className="mt-5 sm:mt-6 grid gap-4 sm:gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {/* Card 1: Free Forever (₹0 / $0) */}
+          {/* Card 1: 7-Day Free Trial (₹0 / $0) */}
           <div className="scroll-reveal hover-lift shadow-classic-card flex flex-col justify-between rounded-[18px] sm:rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-7">
             <div>
-              <p className="font-serif text-[18px] sm:text-[20px] font-semibold text-[var(--text)]">Free</p>
+              <p className="font-serif text-[18px] sm:text-[20px] font-semibold text-[var(--text)]">7-Day Free Trial</p>
               <p className="mt-1.5 sm:mt-2 font-serif text-[26px] sm:text-[34px] font-bold text-[var(--text)]">
                 ₹0{" "}
-                <span className="text-[14px] sm:text-[16px] font-normal text-[var(--muted)]">($0) / forever</span>
+                <span className="text-[14px] sm:text-[16px] font-normal text-[var(--muted)]">($0) / 7 days</span>
               </p>
               <p className="mt-1 text-[12px] sm:text-[13px] text-[var(--muted)]">
-                No credit card required to start
+                Try the full experience free
               </p>
 
               <ul className="mt-4 sm:mt-6 space-y-2 text-[13px] sm:text-[15px] text-[var(--muted)]">
@@ -85,7 +88,7 @@ export function Pricing() {
               href="/dashboard"
               className="mt-6 sm:mt-8 inline-flex min-h-[42px] sm:min-h-[44px] w-full items-center justify-center rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] px-5 text-[13px] sm:text-[14px] font-semibold text-[var(--text)] hover:border-[var(--accent)]"
             >
-              Start Reading Free
+              Start 7-Day Free Trial
             </Link>
           </div>
 
@@ -100,11 +103,11 @@ export function Pricing() {
                 </span>
               </p>
               <p className="mt-1 text-[12px] sm:text-[13px] text-[var(--muted)]">
-                Flexible month-to-month access
+                Flexible month-to-month membership
               </p>
 
               <ul className="mt-4 sm:mt-6 space-y-2 text-[13px] sm:text-[15px] text-[var(--muted)]">
-                {PREMIUM_ITEMS.map((item) => (
+                {MONTHLY_ITEMS.map((item) => (
                   <li key={item} className="flex items-start gap-2.5">
                     <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-emerald)]" strokeWidth={2.25} />
                     <span>{item}</span>
@@ -142,7 +145,7 @@ export function Pricing() {
               </p>
 
               <ul className="mt-4 sm:mt-6 space-y-2 text-[13px] sm:text-[15px] text-[#F2EFE9]">
-                {PREMIUM_ITEMS.map((item) => (
+                {SIX_MONTH_ITEMS.map((item) => (
                   <li key={item} className="flex items-start gap-2.5">
                     <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#D4A359]" strokeWidth={2.25} />
                     <span>{item}</span>

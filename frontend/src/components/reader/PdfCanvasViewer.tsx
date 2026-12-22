@@ -158,7 +158,6 @@ export function PdfCanvasViewer({
   const restoredScrollUrlRef = useRef<string | null>(null);
 
   const pageNumber = pageState.url === fileUrl ? pageState.page : initialPage;
-  const pageInput = pageState.url === fileUrl ? pageState.input : String(initialPage);
   const slideDir = pageState.url === fileUrl ? pageState.dir : "next";
   const hasMoved = pageState.url === fileUrl ? pageState.moved : false;
 
@@ -414,113 +413,43 @@ export function PdfCanvasViewer({
       : "page-slide-prev"
     : "";
 
+  const zoomPill = (
+    <div className="inline-flex items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--surface)]/92 p-0.5 shadow-sm backdrop-blur-md">
+      <button
+        type="button"
+        onClick={() => setZoomFactor((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
+        aria-label="Zoom out"
+        className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--text)] hover:bg-[var(--surface-2)]"
+      >
+        <ZoomOut className="h-3.5 w-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={() => setZoomFactor(1)}
+        title="Fit page to screen"
+        className="min-w-[34px] rounded-full px-1.5 py-0.5 text-center font-mono text-[10px] font-semibold text-[var(--muted)] tabular-nums hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+      >
+        {zoomFactor === 1 ? "Fit" : `${Math.round(zoomFactor * 100)}%`}
+      </button>
+      <button
+        type="button"
+        onClick={() => setZoomFactor((z) => Math.min(2.4, Number((z + 0.15).toFixed(2))))}
+        aria-label="Zoom in"
+        className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--text)] hover:bg-[var(--surface-2)]"
+      >
+        <ZoomIn className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+
   return (
     <div
       className={
         layoutMode === "slides"
-          ? "flex min-h-0 flex-1 flex-col items-center gap-2.5"
-          : "flex flex-col items-center gap-4"
+          ? "flex min-h-0 flex-1 flex-col items-center gap-2"
+          : "flex flex-col items-center gap-3"
       }
     >
-      <div
-        className={`flex w-full shrink-0 flex-wrap items-center justify-center sm:justify-between gap-2 rounded-[11px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 sm:px-3 py-1.5 ${
-          layoutMode === "scroll" ? "sticky top-2 z-20 shadow-sm" : ""
-        }`}
-      >
-        <div className="flex items-center gap-1.5">
-          {layoutMode === "scroll" && (
-            <button
-              type="button"
-              disabled={safePage <= 1 || isLoadingDoc}
-              onClick={() => goToPage(safePage - 1)}
-              aria-label="Previous page"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-          )}
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const parsed = Number.parseInt(pageInput, 10);
-              if (Number.isFinite(parsed)) goToPage(parsed);
-            }}
-            className="flex items-center gap-1.5 px-1 text-xs font-medium text-[var(--text)]"
-          >
-            <span>Page</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              aria-label="Jump to PDF page"
-              value={pageInput}
-              onChange={(e) =>
-                setPageState({
-                  url: fileUrl,
-                  page: safePage,
-                  input: e.target.value,
-                  dir: slideDir,
-                  moved: hasMoved,
-                })
-              }
-              onBlur={() => {
-                const parsed = Number.parseInt(pageInput, 10);
-                if (Number.isFinite(parsed)) goToPage(parsed);
-                else
-                  setPageState({
-                    url: fileUrl,
-                    page: safePage,
-                    input: String(safePage),
-                    dir: slideDir,
-                    moved: hasMoved,
-                  });
-              }}
-              className="h-7 w-11 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-center font-mono text-xs text-[var(--text)] tabular-nums focus:border-[var(--accent)] focus:outline-none"
-            />
-            <span className="text-[var(--muted)] tabular-nums">of {totalPages}</span>
-          </form>
-
-          {layoutMode === "scroll" && (
-            <button
-              type="button"
-              disabled={safePage >= totalPages || isLoadingDoc}
-              onClick={() => goToPage(safePage + 1)}
-              aria-label="Next page"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setZoomFactor((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
-            aria-label="Zoom out"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)]"
-          >
-            <ZoomOut className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setZoomFactor(1)}
-            title="Fit page to screen"
-            className="min-w-[44px] rounded-[6px] px-1.5 py-1 text-center font-mono text-[11px] font-medium text-[var(--muted)] tabular-nums hover:bg-[var(--surface)] hover:text-[var(--text)]"
-          >
-            {zoomFactor === 1 ? "Fit" : `${Math.round(zoomFactor * 100)}%`}
-          </button>
-          <button
-            type="button"
-            onClick={() => setZoomFactor((z) => Math.min(2.4, Number((z + 0.15).toFixed(2))))}
-            aria-label="Zoom in"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)]"
-          >
-            <ZoomIn className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
-
       {error ? (
         <p className="w-full rounded-[12px] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-sm text-[var(--danger-text)]">
           {error}
@@ -528,8 +457,9 @@ export function PdfCanvasViewer({
       ) : layoutMode === "scroll" ? (
         <div
           ref={stageRef}
-          className="flex w-full flex-col items-center gap-5 rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-4 shadow-[var(--shadow-paper)]"
+          className="relative flex w-full flex-col items-center gap-5 rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-3 sm:p-4 shadow-[var(--shadow-paper)]"
         >
+          <div className="sticky top-2 z-20 -mb-3 self-end">{zoomPill}</div>
           {isLoadingDoc || !loadedPdf || loadedPdf.url !== fileUrl ? (
             <p className="py-12 text-xs font-medium text-[var(--muted)]">
               Opening PDF document...
@@ -566,10 +496,11 @@ export function PdfCanvasViewer({
               else if (dx > 0 && safePage > 1) goToPage(safePage - 1);
             }
           }}
-          className={`relative flex min-h-0 w-full flex-1 justify-center rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-2.5 shadow-[var(--shadow-paper)] ${
+          className={`relative flex min-h-0 w-full flex-1 justify-center rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-2 shadow-[var(--shadow-paper)] ${
             zoomFactor > 1 ? "items-start overflow-auto" : "items-center overflow-hidden"
           }`}
         >
+          <div className="absolute top-2 right-2 z-20">{zoomPill}</div>
           {isRenderingPage && (
             <div className="absolute inset-0 z-10 flex items-center justify-center bg-[var(--surface)]/75 text-xs font-medium text-[var(--muted)]">
               {isLoadingDoc ? "Opening PDF document..." : "Rendering page..."}

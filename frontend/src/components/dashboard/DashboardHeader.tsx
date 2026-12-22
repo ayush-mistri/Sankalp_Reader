@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Search, BookOpen, LogIn } from "lucide-react";
 import { useState } from "react";
 import { SankalpLogo } from "@/components/SankalpLogo";
+import { allowHomeNavigation } from "@/components/landing/LandingAuthRedirect";
 
 export function DashboardHeader() {
   const [searchQuery, setSearchQuery] = useState("");
@@ -14,6 +15,7 @@ export function DashboardHeader() {
         {/* Left: Brand */}
         <Link
           href="/"
+          onClick={allowHomeNavigation}
           className="flex min-w-0 items-center gap-2.5 text-[#0F3D2A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14804A]"
         >
           <SankalpLogo size={34} />

@@ -95,6 +95,7 @@ interface WoodBookcaseShelfProps {
   onOpenBook?: (bookId: string) => void;
   onDelete?: (book: LibraryBook) => void;
   onToggleFavourite?: (bookId: string) => void;
+  onMoveToFolder?: (book: LibraryBook) => void;
 }
 
 /**
@@ -113,14 +114,15 @@ export function WoodBookcaseShelf({
   onOpenBook,
   onDelete,
   onToggleFavourite,
+  onMoveToFolder,
 }: WoodBookcaseShelfProps) {
   const [previewBookId, setPreviewBookId] = useState<string | null>(null);
   const { containerRef: shelfContainerRef, rows: rawRows } = useShelfRows(books, {
     enabled: true,
-    spineWidthMobile: 51,
-    spineWidthDesktop: 62,
+    spineWidthMobile: 56,
+    spineWidthDesktop: 66,
     gap: 6,
-    innerPadding: 28,
+    innerPadding: 56,
     defaultPerRow,
   });
 
@@ -398,6 +400,7 @@ export function WoodBookcaseShelf({
         onOpenBook={onOpenBook}
         onDelete={onDelete}
         onToggleFavourite={onToggleFavourite}
+        onMoveToFolder={onMoveToFolder}
       />
     </>
   );
@@ -410,6 +413,7 @@ interface BookshelfProps {
   onDelete: (book: LibraryBook) => void;
   onOpenBook?: (bookId: string) => void;
   onToggleFavourite?: (bookId: string) => void;
+  onMoveToFolder?: (book: LibraryBook) => void;
 }
 
 export function BookshelfSpines({
@@ -419,6 +423,7 @@ export function BookshelfSpines({
   onDelete,
   onOpenBook,
   onToggleFavourite,
+  onMoveToFolder,
 }: BookshelfProps) {
   function openHrefClick(e: React.MouseEvent, bookId: string) {
     if (onOpenBook) {
@@ -433,11 +438,12 @@ export function BookshelfSpines({
         books={books}
         isGuest={isGuest}
         defaultPerRow={8}
-        minShelves={2}
+        minShelves={1}
         caption="Click any spine on the oak bookcase to preview its cover and opening page before entering the reader."
         onOpenBook={onOpenBook}
         onDelete={onDelete}
         onToggleFavourite={onToggleFavourite}
+        onMoveToFolder={onMoveToFolder}
       />
     );
   }
@@ -469,7 +475,7 @@ export function BookshelfSpines({
               </div>
 
               <Link
-                href={`/reader/${encodeURIComponent(book.id)}`}
+                href={`/dashboard?tab=library&book=${encodeURIComponent(book.id)}`}
                 onClick={(e) => openHrefClick(e, book.id)}
                 className="relative mt-2 block"
               >
@@ -490,7 +496,7 @@ export function BookshelfSpines({
               </Link>
 
               <Link
-                href={`/reader/${encodeURIComponent(book.id)}`}
+                href={`/dashboard?tab=library&book=${encodeURIComponent(book.id)}`}
                 onClick={(e) => openHrefClick(e, book.id)}
                 title={book.title}
                 className="mt-2 line-clamp-2 font-serif text-[13px] font-semibold leading-snug text-[var(--text)] hover:text-[var(--accent)]"
@@ -505,7 +511,7 @@ export function BookshelfSpines({
 
             <div className="mt-2.5 flex items-center justify-between gap-1.5 border-t border-[var(--border)] pt-2">
               <Link
-                href={`/reader/${encodeURIComponent(book.id)}`}
+                href={`/dashboard?tab=library&book=${encodeURIComponent(book.id)}`}
                 onClick={(e) => openHrefClick(e, book.id)}
                 className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2 text-[11px] font-semibold text-[var(--accent)] hover:border-[var(--accent)]"
               >

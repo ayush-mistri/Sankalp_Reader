@@ -11,8 +11,6 @@ import type { BillingPlanId } from "@/lib/types";
 
 export default function BillingPage() {
   const { user, sessionNotice } = useAuthSession();
-  const [coupon, setCoupon] = useState("");
-  const [discountApplied, setDiscountApplied] = useState(false);
   const [copiedRef, setCopiedRef] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<BillingPlanId | null>(null);
   const [authPromptPlan, setAuthPromptPlan] = useState<BillingPlanId | null>(null);
@@ -32,8 +30,8 @@ export default function BillingPage() {
     return () => window.clearTimeout(timer);
   }, []);
 
-  const { inr: monthlyInr, usd: monthlyUsd } = getPlanDisplayPrice("monthly", discountApplied);
-  const { inr: sixMonthInr, usd: sixMonthUsd } = getPlanDisplayPrice("six_month", discountApplied);
+  const { inr: monthlyInr, usd: monthlyUsd } = getPlanDisplayPrice("monthly", false);
+  const { inr: sixMonthInr, usd: sixMonthUsd } = getPlanDisplayPrice("six_month", false);
 
   function handleStartPayment(plan: BillingPlanId) {
     if (!user) {
@@ -67,22 +65,6 @@ export default function BillingPage() {
               Free forever at ₹0 ($0) for 100 MB, or upgrade to ₹99 ($1.29)/month or ₹499 ($5.99)
               for 6 months.
             </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <input
-              type="text"
-              value={coupon}
-              onChange={(e) => setCoupon(e.target.value)}
-              placeholder="Student code (STUDENT20)"
-              className="rounded-[10px] border border-[#D3E8DA] bg-[#F3FAF5] px-3 py-2 text-xs text-[#0F3D2A] placeholder:text-[#3F6B55] focus:border-[#14804A] focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={() => setDiscountApplied(coupon.trim().toUpperCase() === "STUDENT20")}
-              className="cursor-pointer rounded-[10px] border border-[#D3E8DA] bg-[#F3FAF5] px-3 py-2 text-xs font-semibold text-[#0F3D2A] hover:border-[#14804A]"
-            >
-              {discountApplied ? "20% Off Applied" : "Apply"}
-            </button>
           </div>
         </div>
 
@@ -251,8 +233,8 @@ export default function BillingPage() {
       <BillingCheckoutDialog
         open={selectedPlan !== null && Boolean(user)}
         planId={selectedPlan}
-        couponCode={coupon}
-        discountApplied={discountApplied}
+        couponCode=""
+        discountApplied={false}
         user={user}
         returnPathAfterReauth={`/billing?plan=${selectedPlan ?? "monthly"}`}
         onClose={() => setSelectedPlan(null)}

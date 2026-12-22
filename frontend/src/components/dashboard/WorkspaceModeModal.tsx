@@ -7,6 +7,7 @@ import {
   STUDY_MODE_COMING_SOON,
   type WorkspaceMode,
 } from "@/lib/workspaceModeStore";
+import { useScrollLock } from "@/lib/useScrollLock";
 
 interface WorkspaceModeModalProps {
   open: boolean;
@@ -19,6 +20,8 @@ export function WorkspaceModeModal({
   currentMode = "student",
   onSelected,
 }: WorkspaceModeModalProps) {
+  useScrollLock(open);
+
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -42,12 +45,16 @@ export function WorkspaceModeModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 backdrop-blur-sm sm:p-6"
+      onClick={() => chooseMode(currentMode === "reader" ? "reader" : "student")}
+      className="fixed inset-0 z-50 flex cursor-pointer items-center justify-center bg-black/55 p-3 backdrop-blur-sm sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="workspace-mode-modal-title"
     >
-      <div className="shadow-classic-card relative max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-[22px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-8">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="shadow-classic-card relative max-h-[92vh] w-full max-w-3xl cursor-default overflow-y-auto rounded-[22px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-8"
+      >
         <button
           type="button"
           onClick={() => chooseMode(currentMode === "reader" ? "reader" : "student")}
