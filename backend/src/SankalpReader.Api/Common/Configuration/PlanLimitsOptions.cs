@@ -16,7 +16,7 @@ public sealed class PlanLimitsOptions
     public PlanTierLimits Premium { get; set; } = new()
     {
         MaxStorageBytes = 5L * 1024 * 1024 * 1024, // 5 GB
-        MaxFileSizeBytes = 50L * 1024 * 1024,      // 50 MB
+        MaxFileSizeBytes = 0,                      // Unlimited per-file (bounded by MaxStorageBytes)
         MaxFlashcardDecks = -1                     // Unlimited
     };
 

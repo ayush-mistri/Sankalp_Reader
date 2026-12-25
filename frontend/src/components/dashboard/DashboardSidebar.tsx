@@ -5,9 +5,9 @@ import {
   BarChart3,
   Home,
   Library,
+  Lightbulb,
   LogIn,
   LogOut,
-  Sparkles,
   X,
 } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
@@ -16,8 +16,8 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { formatBytes, logoutSession } from "@/lib/api";
 import { useAuthSession } from "@/lib/useAuthSession";
 import { useScrollLock } from "@/lib/useScrollLock";
-import { useWorkspacePrefs } from "@/lib/workspaceModeStore";
 import { SankalpLogo } from "@/components/SankalpLogo";
+import { SuggestionDialog } from "@/components/support/SuggestionDialog";
 import { allowHomeNavigation } from "@/components/landing/LandingAuthRedirect";
 import {
   getGuestUsedStorageBytes,
@@ -42,7 +42,6 @@ interface DashboardSidebarProps {
 const NAV_ITEMS: { id: DashboardTab; label: string; icon: typeof Home }[] = [
   { id: "home", label: "Overview", icon: Home },
   { id: "library", label: "Library", icon: Library },
-  { id: "game", label: "Word Flash", icon: Sparkles },
 ];
 
 export function DashboardSidebar({
@@ -54,11 +53,8 @@ export function DashboardSidebar({
 }: DashboardSidebarProps) {
   const { user } = useAuthSession();
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
+  const [suggestOpen, setSuggestOpen] = useState(false);
   useScrollLock(mobileOpen);
-  const { prefs: workspacePrefs } = useWorkspacePrefs();
-  const visibleNavItems = NAV_ITEMS.filter(
-    (item) => item.id !== "game" || workspacePrefs.features.sidebarWordFlash
-  );
   const { books, trash } = useSyncExternalStore(
     subscribeLibrary,
     getLibrarySnapshot,
@@ -109,7 +105,7 @@ export function DashboardSidebar({
         </div>
 
         <nav aria-label="Dashboard navigation" className="space-y-1.5">
-          {visibleNavItems.map((item) => {
+          {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -162,6 +158,18 @@ export function DashboardSidebar({
             />
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            onCloseMobile?.();
+            setSuggestOpen(true);
+          }}
+          className="flex min-h-[38px] w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-[var(--sidebar-border)] bg-[var(--sidebar-surface)] text-xs font-medium text-[var(--sidebar-muted)] hover:border-[var(--sidebar-accent)] hover:text-[var(--sidebar-text)]"
+        >
+          <Lightbulb className="h-3.5 w-3.5 text-[var(--sidebar-accent)]" />
+          <span>Suggest an idea</span>
+        </button>
 
         {user ? (
           <div className="flex items-center gap-2.5 rounded-[12px] border border-[var(--sidebar-border)] bg-[var(--sidebar-surface)] p-2.5">
@@ -252,6 +260,7 @@ export function DashboardSidebar({
           void logoutSession();
         }}
       />
+      <SuggestionDialog open={suggestOpen} onClose={() => setSuggestOpen(false)} />
     </>
   );
 }

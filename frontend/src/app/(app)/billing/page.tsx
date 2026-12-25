@@ -11,7 +11,6 @@ import type { BillingPlanId } from "@/lib/types";
 
 export default function BillingPage() {
   const { user, sessionNotice } = useAuthSession();
-  const [copiedRef, setCopiedRef] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<BillingPlanId | null>(null);
   const [authPromptPlan, setAuthPromptPlan] = useState<BillingPlanId | null>(null);
 
@@ -62,7 +61,7 @@ export default function BillingPage() {
           <div>
             <h1 className="font-serif text-2xl font-semibold">Plans &amp; Pricing</h1>
             <p className="text-xs text-[#3F6B55]">
-              Free forever at ₹0 ($0) for 100 MB, or upgrade to ₹99 ($1.29)/month or ₹499 ($5.99)
+              Try every feature free for 7 days with 100 MB, or upgrade to ₹99 ($1.29)/month or ₹499 ($5.99)
               for 6 months.
             </p>
           </div>
@@ -105,16 +104,16 @@ export default function BillingPage() {
         )}
 
         <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {/* Card 1: Free Forever */}
+          {/* Card 1: 7-Day Free Trial */}
           <div className="flex flex-col justify-between rounded-[22px] border border-[#D3E8DA] bg-[#F3FAF5] p-6">
             <div>
-              <p className="font-serif text-xl font-semibold">Free Forever</p>
+              <p className="font-serif text-xl font-semibold">7-Day Free Trial</p>
               <p className="mt-2 font-serif text-3xl font-bold">
-                ₹0 <span className="text-sm font-normal text-[#3F6B55]">($0) / forever</span>
+                ₹0 <span className="text-sm font-normal text-[#3F6B55]">($0) / 7 days</span>
               </p>
               <ul className="mt-5 space-y-2 text-sm text-[#3F6B55]">
                 {[
-                  "Free forever — no credit card required",
+                  "Full access to all reading features for 7 days",
                   "100 MB private cloud storage (files up to 25 MB)",
                   "3D oak bookcase, Silk Ribbon & reading modes",
                   "Search, Dictionary, Read Aloud & Goals",
@@ -146,9 +145,9 @@ export default function BillingPage() {
               </p>
               <ul className="mt-5 space-y-2 text-sm text-[#3F6B55]">
                 {[
-                  "5 GB private book storage (files up to 50 MB)",
+                  "5 GB private book storage (no per-file size limit)",
                   "Google & Email multi-device vault sync",
-                  "18-ink notes & flashcards (Study Desk · Soon)",
+                  "Uninterrupted access after your 7-day trial",
                   "Personal 1-user license · UPI or card",
                 ].map((item) => (
                   <li key={item} className="flex items-center gap-2">
@@ -187,9 +186,9 @@ export default function BillingPage() {
               </p>
               <ul className="mt-5 space-y-2 text-sm">
                 {[
-                  "5 GB private book storage (files up to 50 MB)",
+                  "5 GB private book storage (no per-file size limit)",
                   "Google & Email multi-device vault sync",
-                  "Anki, Obsidian, Notion & Kindle (Study Desk · Soon)",
+                  "One simple payment — no monthly renewals",
                   "Verified single-owner checkout",
                 ].map((item) => (
                   <li key={item} className="flex items-center gap-2">
@@ -208,26 +207,6 @@ export default function BillingPage() {
             </button>
           </div>
         </div>
-
-        {/* Referral Rewards */}
-        <section className="rounded-[20px] border border-[#D3E8DA] bg-[#F3FAF5] p-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="font-serif text-lg font-semibold">Referral Rewards</h2>
-            <p className="text-xs text-[#3F6B55]">
-              Invite a friend and both of you get +50 MB extra private storage.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              navigator.clipboard?.writeText("https://sankalpreader.in/?ref=study");
-              setCopiedRef(true);
-            }}
-            className="inline-flex min-h-[40px] shrink-0 cursor-pointer items-center rounded-[10px] bg-[#14804A] px-4 text-xs font-semibold text-[#FFFFFF]"
-          >
-            {copiedRef ? "Copied!" : "Copy Referral Link"}
-          </button>
-        </section>
       </main>
 
       <BillingCheckoutDialog

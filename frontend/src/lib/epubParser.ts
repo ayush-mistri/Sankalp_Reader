@@ -1,3 +1,8 @@
+import {
+  encodeReaderImageParagraph,
+  READER_IMAGE_PREFIX,
+} from "@/components/reader/readerUtils";
+
 export interface ParsedChapter {
   title: string;
   paragraphIndex: number;
@@ -6,6 +11,7 @@ export interface ParsedChapter {
 export interface ParsedEpubResult {
   title?: string;
   author?: string;
+  language?: string;
   paragraphs: string[];
   chapters: ParsedChapter[];
   coverDataUrl?: string;
@@ -128,6 +134,17 @@ async function createCoverThumbnailFromBytes(bytes: Uint8Array, mime: string): P
   }
 }
 
+function inferImageMimeType(path: string, manifestByPath: Map<string, string>): string {
+  const fromManifest = manifestByPath.get(path);
+  if (fromManifest && fromManifest.startsWith("image/")) return fromManifest;
+  const lower = path.toLowerCase();
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".gif")) return "image/gif";
+  if (lower.endsWith(".svg")) return "image/svg+xml";
+  return "image/jpeg";
+}
+
 export async function parseEpubBlob(blob: Blob): Promise<ParsedEpubResult> {
   const buffer = await blob.arrayBuffer();
   const zipBytes = new Uint8Array(buffer);
@@ -151,31 +168,58 @@ export async function parseEpubBlob(blob: Blob): Promise<ParsedEpubResult> {
 
   const title = opfDoc.getElementsByTagName("dc:title")[0]?.textContent?.trim() || undefined;
   const author = opfDoc.getElementsByTagName("dc:creator")[0]?.textContent?.trim() || undefined;
+  const language = opfDoc.getElementsByTagName("dc:language")[0]?.textContent?.trim() || undefined;
 
   const manifestMap = new Map<string, { href: string; mediaType: string; properties: string }>();
+  const manifestByPath = new Map<string, string>();
   for (const item of Array.from(opfDoc.querySelectorAll("manifest > item"))) {
     const id = item.getAttribute("id");
     const href = item.getAttribute("href");
     if (!id || !href) continue;
+    const mediaType = item.getAttribute("media-type") ?? "";
     manifestMap.set(id, {
       href,
-      mediaType: item.getAttribute("media-type") ?? "",
+      mediaType,
       properties: item.getAttribute("properties") ?? "",
     });
+    manifestByPath.set(resolveRelativePath(opfPath, href), mediaType);
   }
 
-  // Extract optional cover image thumbnail
+  // Extract optional cover image thumbnail + full-res cover page URL
   let coverDataUrl: string | undefined;
+  let coverBlobUrl: string | undefined;
+  const imageUrlCache = new Map<string, string>();
   const coverMetaId = opfDoc.querySelector('metadata meta[name="cover"]')?.getAttribute("content");
+  let coverItem: { href: string; mediaType: string } | null = null;
   for (const [id, item] of manifestMap.entries()) {
     if (item.properties.includes("cover-image") || (coverMetaId && id === coverMetaId)) {
-      const resolved = resolveRelativePath(opfPath, item.href);
-      const entry = entries.get(resolved);
-      if (entry && item.mediaType.startsWith("image/")) {
-        const imgBytes = await extractZipEntryBytes(zipBytes, entry);
-        coverDataUrl = await createCoverThumbnailFromBytes(imgBytes, item.mediaType);
+      if (item.mediaType.startsWith("image/")) {
+        coverItem = item;
+        break;
       }
-      break;
+    }
+  }
+  if (!coverItem) {
+    for (const [id, item] of manifestMap.entries()) {
+      if (
+        item.mediaType.startsWith("image/") &&
+        (id.toLowerCase().includes("cover") || item.href.toLowerCase().includes("cover"))
+      ) {
+        coverItem = item;
+        break;
+      }
+    }
+  }
+  if (coverItem) {
+    const resolved = resolveRelativePath(opfPath, coverItem.href);
+    const entry = entries.get(resolved);
+    if (entry) {
+      const imgBytes = await extractZipEntryBytes(zipBytes, entry);
+      coverDataUrl = await createCoverThumbnailFromBytes(imgBytes, coverItem.mediaType);
+      coverBlobUrl = URL.createObjectURL(
+        new Blob([new Uint8Array(imgBytes)], { type: coverItem.mediaType })
+      );
+      imageUrlCache.set(resolved, coverBlobUrl);
     }
   }
 
@@ -197,11 +241,46 @@ export async function parseEpubBlob(blob: Blob): Promise<ParsedEpubResult> {
     const htmlDoc = parser.parseFromString(htmlText, "text/html");
 
     const headingText = htmlDoc.querySelector("h1, h2, h3")?.textContent?.trim();
-    const blocks = Array.from(
-      htmlDoc.querySelectorAll("h1, h2, h3, h4, p, blockquote, li")
-    )
-      .map((el) => el.textContent?.replace(/\s+/g, " ").trim() ?? "")
-      .filter((t) => t.length > 0);
+    const blocks: string[] = [];
+    const nodes = Array.from(
+      htmlDoc.querySelectorAll("h1, h2, h3, h4, p, blockquote, li, img, image")
+    );
+
+    for (const el of nodes) {
+      const tag = el.tagName.toLowerCase();
+      if (tag === "img" || tag === "image") {
+        const rawSrc =
+          el.getAttribute("src") ??
+          el.getAttribute("href") ??
+          el.getAttribute("xlink:href") ??
+          "";
+        if (!rawSrc || rawSrc.startsWith("data:") || rawSrc.startsWith("http")) continue;
+        const resolvedImgPath = resolveRelativePath(fullPath, rawSrc);
+        let blobUrl = imageUrlCache.get(resolvedImgPath);
+        if (!blobUrl) {
+          const imgEntry = entries.get(resolvedImgPath);
+          if (!imgEntry) continue;
+          try {
+            const imgBytes = await extractZipEntryBytes(zipBytes, imgEntry);
+            const mime = inferImageMimeType(resolvedImgPath, manifestByPath);
+            blobUrl = URL.createObjectURL(
+              new Blob([new Uint8Array(imgBytes)], { type: mime })
+            );
+            imageUrlCache.set(resolvedImgPath, blobUrl);
+          } catch {
+            continue;
+          }
+        }
+        const alt = (el.getAttribute("alt") ?? "").replace(/\s+/g, " ").trim();
+        blocks.push(encodeReaderImageParagraph(blobUrl, alt));
+        continue;
+      }
+
+      const text = el.textContent?.replace(/\s+/g, " ").trim() ?? "";
+      if (text.length > 0) {
+        blocks.push(text);
+      }
+    }
 
     if (blocks.length === 0) {
       const bodyText = htmlDoc.body?.textContent?.replace(/\s+/g, " ").trim();
@@ -223,5 +302,17 @@ export async function parseEpubBlob(blob: Blob): Promise<ParsedEpubResult> {
     throw new Error("Could not extract readable text from this EPUB (it may be DRM-protected).");
   }
 
-  return { title, author, paragraphs, chapters, coverDataUrl };
+  if (coverBlobUrl && !paragraphs[0]?.startsWith(READER_IMAGE_PREFIX)) {
+    const coverToken = encodeReaderImageParagraph(
+      coverBlobUrl,
+      title ? `${title} — Cover` : "Cover"
+    );
+    paragraphs.unshift(coverToken);
+    for (const ch of chapters) {
+      ch.paragraphIndex += 1;
+    }
+    chapters.unshift({ title: "Cover", paragraphIndex: 0 });
+  }
+
+  return { title, author, language, paragraphs, chapters, coverDataUrl };
 }

@@ -22,7 +22,6 @@ export function Footer() {
               <li><a href="#features" className="hover:text-[var(--text)]">Features</a></li>
               <li><a href="#pricing" className="hover:text-[var(--text)]">Pricing</a></li>
               <li><a href="#faq" className="hover:text-[var(--text)]">FAQ</a></li>
-              <li><Link href="/dashboard" className="hover:text-[var(--text)]">Open Reading Desk</Link></li>
             </ul>
           </div>
 
@@ -33,7 +32,6 @@ export function Footer() {
             <ul className="mt-3 space-y-2 text-[14px] text-[var(--muted)]">
               <li><a href="#how" className="hover:text-[var(--text)]">How it works</a></li>
               <li><a href="#shelf" className="hover:text-[var(--text)]">Interactive shelf</a></li>
-              <li><Link href="/dashboard" className="hover:text-[var(--text)]">Daily goals</Link></li>
             </ul>
           </div>
 
@@ -44,19 +42,22 @@ export function Footer() {
             <ul className="mt-3 space-y-2 text-[14px] text-[var(--muted)]">
               <li><Link href="/privacy" className="hover:text-[var(--text)]">Privacy Policy</Link></li>
               <li><Link href="/terms" className="hover:text-[var(--text)]">Terms of Service</Link></li>
-              <li>
-                <a href="mailto:sankalpreader03@gmail.com" className="hover:text-[var(--text)]">
-                  sankalpreader03@gmail.com
-                </a>
-              </li>
-              <li><Link href="/dashboard?section=settings" className="hover:text-[var(--text)]">Account &amp; Data Export</Link></li>
             </ul>
           </div>
         </div>
 
         <div className="mt-8 flex flex-col gap-2 border-t border-[var(--border)] pt-6 text-[13px] text-[var(--muted)] sm:flex-row sm:items-center sm:justify-between">
           <p>© 2026 Sankalp Reader. All rights reserved.</p>
-          <p>Your files stay private and are never used to train AI.</p>
+          <p className="text-left sm:text-right">
+            Your files stay private and are never used to train AI. Need help? Contact{" "}
+            <a
+              href="mailto:sankalpreader03@gmail.com"
+              className="font-medium text-[var(--text)] hover:text-[var(--accent)] hover:underline"
+            >
+              sankalpreader03@gmail.com
+            </a>
+            .
+          </p>
         </div>
       </div>
     </footer>

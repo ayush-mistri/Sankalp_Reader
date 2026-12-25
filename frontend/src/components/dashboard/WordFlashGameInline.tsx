@@ -2,90 +2,17 @@
 
 import { Flame, Play, RotateCcw, Sparkles, Trophy, Zap } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { CURATED_FLASH_WORDS } from "@/lib/wordFlashWords";
 
 type GameSpeed = "relaxed" | "standard" | "sprint";
 type RoundPhase = "idle" | "showing" | "guessing" | "result";
 
 const SPEED_OPTIONS: { id: GameSpeed; label: string; ms: number; hint: string }[] = [
-  { id: "relaxed", label: "Relaxed", ms: 2500, hint: "2.5s" },
-  { id: "standard", label: "Standard", ms: 1500, hint: "1.5s" },
-  { id: "sprint", label: "Sprint", ms: 800, hint: "0.8s" },
+  { id: "relaxed", label: "Relaxed", ms: 1500, hint: "1.5s" },
+  { id: "standard", label: "Standard", ms: 1000, hint: "1s" },
+  { id: "sprint", label: "Sprint", ms: 500, hint: "0.5s" },
 ];
 
-const CURATED_WORDS = [
-  "serendipity",
-  "ephemeral",
-  "luminous",
-  "resilience",
-  "paradox",
-  "momentum",
-  "solitude",
-  "clarity",
-  "eloquent",
-  "synthesis",
-  "cognition",
-  "catalyst",
-  "reverie",
-  "halcyon",
-  "veracity",
-  "zenith",
-  "nuance",
-  "compass",
-  "horizon",
-  "cadence",
-  "silhouette",
-  "chronicle",
-  "tapestry",
-  "alchemy",
-  "pragmatic",
-  "steadfast",
-  "equilibrium",
-  "lantern",
-  "monograph",
-  "folio",
-  "margin",
-  "vellum",
-  "odyssey",
-  "prologue",
-  "epilogue",
-  "aphorism",
-  "dialectic",
-  "empirical",
-  "insight",
-  "focus",
-  "rhythm",
-  "mastery",
-  "archive",
-  "chapter",
-  "manuscript",
-  "annotate",
-  "immerse",
-  "contemplate",
-  "perseverance",
-  "tranquil",
-  "vivid",
-  "concise",
-  "narrative",
-  "metaphor",
-  "symmetry",
-  "spectrum",
-  "velocity",
-  "gravity",
-  "horizon",
-  "beacon",
-  "ember",
-  "timber",
-  "parchment",
-  "binding",
-  "stanza",
-  "sonnet",
-  "lexicon",
-  "syntax",
-  "theorem",
-  "axiom",
-];
-
-const STORAGE_KEY_GAME = "sankalp-word-game-v1";
 const GAME_STATS_EVENT = "sankalp-word-game-change";
 
 export interface SavedGameStats {
@@ -102,19 +29,21 @@ const EMPTY_GAME_STATS: SavedGameStats = {
   totalRounds: 0,
 };
 
-let cachedGameRaw: string | null | undefined;
 let cachedGameStats: SavedGameStats = EMPTY_GAME_STATS;
 
 export function getWordGameStatsSnapshot(): SavedGameStats {
   if (typeof window === "undefined") return EMPTY_GAME_STATS;
+  return cachedGameStats;
+}
+
+export function hydrateWordGameStatsFromCloud(raw: string | null | undefined): void {
+  if (typeof window === "undefined") return;
+  if (!raw || raw === "{}") {
+    cachedGameStats = EMPTY_GAME_STATS;
+    window.dispatchEvent(new Event(GAME_STATS_EVENT));
+    return;
+  }
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY_GAME);
-    if (raw === cachedGameRaw) return cachedGameStats;
-    cachedGameRaw = raw;
-    if (!raw) {
-      cachedGameStats = EMPTY_GAME_STATS;
-      return cachedGameStats;
-    }
     const parsed = JSON.parse(raw) as Partial<SavedGameStats>;
     cachedGameStats = {
       currentStreak: Number(parsed.currentStreak) || 0,
@@ -122,9 +51,16 @@ export function getWordGameStatsSnapshot(): SavedGameStats {
       totalSolved: Number(parsed.totalSolved) || 0,
       totalRounds: Number(parsed.totalRounds) || 0,
     };
-    return cachedGameStats;
   } catch {
-    return EMPTY_GAME_STATS;
+    cachedGameStats = EMPTY_GAME_STATS;
+  }
+  window.dispatchEvent(new Event(GAME_STATS_EVENT));
+}
+
+export function resetWordGameStats(): void {
+  cachedGameStats = EMPTY_GAME_STATS;
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(GAME_STATS_EVENT));
   }
 }
 
@@ -135,14 +71,9 @@ export function getServerWordGameStatsSnapshot(): SavedGameStats {
 export function subscribeWordGameStats(callback: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   const onUpdate = () => callback();
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === STORAGE_KEY_GAME) callback();
-  };
   window.addEventListener(GAME_STATS_EVENT, onUpdate);
-  window.addEventListener("storage", onStorage);
   return () => {
     window.removeEventListener(GAME_STATS_EVENT, onUpdate);
-    window.removeEventListener("storage", onStorage);
   };
 }
 
@@ -164,13 +95,32 @@ export function WordFlashGameInline() {
   const nextBtnRef = useRef<HTMLButtonElement | null>(null);
   const timerRef = useRef<number | null>(null);
   const intervalRef = useRef<number | null>(null);
+  const deckRef = useRef<string[]>([]);
 
   const activeSpeed = useMemo(
     () => SPEED_OPTIONS.find((s) => s.id === speed) ?? SPEED_OPTIONS[1],
     [speed]
   );
 
-  const wordPool = useMemo(() => Array.from(new Set(CURATED_WORDS)), []);
+  const wordPool = useMemo(() => Array.from(new Set(CURATED_FLASH_WORDS)), []);
+
+  function drawNextWord(): string {
+    if (deckRef.current.length === 0) {
+      const shuffled = [...wordPool];
+      for (let i = shuffled.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+      if (shuffled.length > 1 && shuffled[shuffled.length - 1] === targetWord) {
+        [shuffled[0], shuffled[shuffled.length - 1]] = [
+          shuffled[shuffled.length - 1],
+          shuffled[0],
+        ];
+      }
+      deckRef.current = shuffled;
+    }
+    return deckRef.current.pop() ?? wordPool[0];
+  }
 
   function clearTimers() {
     if (timerRef.current !== null) {
@@ -197,8 +147,7 @@ export function WordFlashGameInline() {
 
   function startRound() {
     clearTimers();
-    const candidates = wordPool.filter((w) => w !== targetWord);
-    const nextWord = candidates[Math.floor(Math.random() * candidates.length)] ?? wordPool[0];
+    const nextWord = drawNextWord();
     setTargetWord(nextWord);
     setGuess("");
     setWasCorrect(false);
@@ -239,12 +188,8 @@ export function WordFlashGameInline() {
     setWasCorrect(correct);
     setPhase("result");
 
-    try {
-      window.localStorage.setItem(STORAGE_KEY_GAME, JSON.stringify(nextStats));
-      window.dispatchEvent(new Event(GAME_STATS_EVENT));
-    } catch {
-      // Ignore storage quota issues
-    }
+    cachedGameStats = nextStats;
+    window.dispatchEvent(new Event(GAME_STATS_EVENT));
   }
 
   const accuracyPct =

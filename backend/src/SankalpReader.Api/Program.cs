@@ -13,8 +13,10 @@ using SankalpReader.Api.Infrastructure.Email;
 using SankalpReader.Api.Infrastructure.Persistence;
 using SankalpReader.Api.Infrastructure.Persistence.Entities;
 using SankalpReader.Api.Infrastructure.Storage;
+using SankalpReader.Api.Interfaces;
 using SankalpReader.Api.Modules.Auth;
 using SankalpReader.Api.Modules.Billing;
+using SankalpReader.Api.Repositories;
 using Serilog;
 
 Log.Logger = new LoggerConfiguration()
@@ -55,6 +57,8 @@ try
     builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
     builder.Services.Configure<R2Options>(builder.Configuration.GetSection(R2Options.SectionName));
     builder.Services.Configure<ResendOptions>(builder.Configuration.GetSection(ResendOptions.SectionName));
+    builder.Services.Configure<BrevoOptions>(builder.Configuration.GetSection(BrevoOptions.SectionName));
+    builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection(SmtpOptions.SectionName));
     builder.Services.Configure<GoogleAuthOptions>(builder.Configuration.GetSection(GoogleAuthOptions.SectionName));
     builder.Services.Configure<RazorpayOptions>(builder.Configuration.GetSection(RazorpayOptions.SectionName));
 
@@ -158,10 +162,25 @@ try
                 }));
     });
 
-    // Application services
+    // Application services & repositories
+    builder.Services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
+    builder.Services.AddScoped<IWorkspaceRepository, WorkspaceRepository>();
     builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
     builder.Services.AddScoped<JwtTokenService>();
-    builder.Services.AddHttpClient<IEmailService, ResendEmailService>();
+    var brevoOptions = builder.Configuration.GetSection(BrevoOptions.SectionName).Get<BrevoOptions>() ?? new BrevoOptions();
+    var smtpOptions = builder.Configuration.GetSection(SmtpOptions.SectionName).Get<SmtpOptions>() ?? new SmtpOptions();
+    if (brevoOptions.IsConfigured)
+    {
+        builder.Services.AddHttpClient<IEmailService, BrevoEmailService>();
+    }
+    else if (smtpOptions.IsConfigured)
+    {
+        builder.Services.AddScoped<IEmailService, SmtpEmailService>();
+    }
+    else
+    {
+        builder.Services.AddHttpClient<IEmailService, ResendEmailService>();
+    }
     builder.Services.AddHttpClient<GoogleOAuthService>();
     builder.Services.AddHttpClient<RazorpayService>();
     var r2Options = builder.Configuration.GetSection(R2Options.SectionName).Get<R2Options>() ?? new R2Options();
@@ -188,6 +207,8 @@ try
 
     var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
         ?? ["http://localhost:3000"];
+
+    builder.Services.AddHttpContextAccessor();
 
     builder.Services.AddCors(options =>
     {

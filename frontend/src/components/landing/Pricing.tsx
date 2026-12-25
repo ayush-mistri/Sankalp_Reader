@@ -17,7 +17,7 @@ const FREE_ITEMS = [
 ];
 
 const MONTHLY_ITEMS = [
-  "5 GB private cloud storage (up to 50 MB per file)",
+  "5 GB private cloud storage (no per-file size limit)",
   "Uninterrupted access after your 7-day trial",
   "Seamless sync across all your devices",
   "Automatic access to new features & study tools as they launch",
@@ -26,7 +26,7 @@ const MONTHLY_ITEMS = [
 
 const SIX_MONTH_ITEMS = [
   "Everything in Monthly for 6 full months",
-  "5 GB private cloud storage (up to 50 MB per file)",
+  "5 GB private cloud storage (no per-file size limit)",
   "One simple payment — no monthly renewals",
   "Automatic access to all upcoming updates & tools",
 ];

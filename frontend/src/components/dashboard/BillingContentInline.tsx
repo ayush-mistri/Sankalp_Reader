@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Gift, Lock, ShieldCheck } from "lucide-react";
+import { Check, Lock, ShieldCheck } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { AuthDialog } from "@/components/auth/AuthDialog";
 import { BillingCheckoutDialog } from "@/components/billing/BillingCheckoutDialog";
@@ -35,7 +35,6 @@ export function BillingContentInline({
   const guestUsedBytes = getGuestUsedStorageBytes(libSnap.books, libSnap.trash);
   const usedBytes = user ? user.usedStorageBytes : guestUsedBytes;
   const maxBytes = user ? user.maxStorageBytes : 100 * 1024 * 1024;
-  const [copiedRef, setCopiedRef] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<BillingPlanId | null>(null);
   const [inlineAuthPlan, setInlineAuthPlan] = useState<BillingPlanId | null>(null);
 
@@ -175,7 +174,7 @@ export function BillingContentInline({
             </p>
             <ul className="mt-5 space-y-2.5 text-sm text-[var(--muted)]">
               {[
-                "5 GB private cloud storage (up to 50 MB per file)",
+                "5 GB private cloud storage (no per-file size limit)",
                 "Uninterrupted access after your 7-day trial",
                 "Seamless sync across all your devices",
                 "Automatic access to new features & study tools as they launch",
@@ -229,7 +228,7 @@ export function BillingContentInline({
             <ul className="mt-5 space-y-2.5 text-sm text-[#DCE4DF]">
               {[
                 "Everything in Monthly for 6 full months",
-                "5 GB private cloud storage (up to 50 MB per file)",
+                "5 GB private cloud storage (no per-file size limit)",
                 "One simple payment — no monthly renewals",
                 "Automatic access to all upcoming updates & tools",
               ].map((item) => (
@@ -250,33 +249,6 @@ export function BillingContentInline({
           </button>
         </div>
       </div>
-
-      {/* Referral Rewards */}
-      <section className="shadow-classic-card flex flex-col gap-4 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-6 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-3.5">
-          <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--accent)]">
-            <Gift className="h-5 w-5" strokeWidth={1.75} />
-          </div>
-          <div>
-            <h2 className="font-serif text-lg font-semibold text-[var(--text)]">
-              Referral Rewards
-            </h2>
-            <p className="mt-0.5 text-xs text-[var(--muted)]">
-              Invite a fellow reader and both of you receive +50 MB additional private storage.
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            navigator.clipboard?.writeText("https://sankalpreader.in/?ref=study");
-            setCopiedRef(true);
-          }}
-          className="inline-flex min-h-[42px] shrink-0 cursor-pointer items-center rounded-[10px] bg-[var(--accent)] px-5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
-        >
-          {copiedRef ? "Referral Link Copied" : "Copy Referral Link"}
-        </button>
-      </section>
 
       <BillingCheckoutDialog
         open={activeCheckoutPlan !== null && Boolean(user)}

@@ -18,7 +18,7 @@ const FAQS = [
   },
   {
     q: "Can I organize books into folders and customize my dashboard?",
-    a: "Yes. Every uploaded book stays on your main 3D oak shelf, and you can create custom folders to organize books by subject or exam. In Settings & Preferences, you can also toggle sidebar tabs, dashboard cards, and reader tools anytime.",
+    a: "Yes. Every uploaded book stays on your main 3D oak shelf, and you can create custom folders to organize books by subject or exam. In Settings & Preferences, you can also customize your website font style and toggle optional dashboard cards and reader tools anytime.",
   },
   {
     q: "What happens if I hit my storage limit?",

@@ -8,6 +8,7 @@ import { UserAvatar } from "@/components/auth/UserAvatar";
 import { StorageMeter } from "@/components/ui/StorageMeter";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { apiFetch, setAuthSession, updateAuthUser } from "@/lib/api";
+import { downloadPremiumInvoice } from "@/lib/invoiceDownload";
 import { useAuthSession } from "@/lib/useAuthSession";
 
 export default function SettingsPage() {
@@ -43,20 +44,12 @@ export default function SettingsPage() {
     }
   }
 
-  async function handleExportData() {
+  async function handleDownloadInvoice() {
     setError(null);
     try {
-      const res = await fetch("/api/account/export", { credentials: "include" });
-      if (!res.ok) throw new Error("Sign in to export your data.");
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "sankalp-reader-export.json";
-      a.click();
-      URL.revokeObjectURL(url);
+      await downloadPremiumInvoice();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Export failed.");
+      setError(err instanceof Error ? err.message : "Could not download invoice details.");
     }
   }
 
@@ -185,16 +178,16 @@ export default function SettingsPage() {
             <div className="rounded-[20px] border border-[#D3E8DA] bg-[#FFFFFF] p-6 space-y-4">
               <h2 className="font-serif text-xl font-semibold">Data &amp; Privacy (GDPR)</h2>
               <p className="text-sm text-[#3F6B55]">
-                Download a complete JSON copy of your profile and library metadata, or permanently delete your account.
+                Download your Premium invoice details, or permanently delete your account.
               </p>
               <div className="flex flex-wrap gap-3">
                 <button
                   type="button"
-                  onClick={handleExportData}
+                  onClick={handleDownloadInvoice}
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-[12px] border border-[#D3E8DA] bg-[#F3FAF5] px-4 text-sm font-semibold text-[#0F3D2A] hover:border-[#14804A]"
                 >
                   <Download className="h-4 w-4" strokeWidth={1.75} />
-                  Export My Data
+                  Download Invoice
                 </button>
                 <button
                   type="button"

@@ -15,7 +15,6 @@ export interface LibraryBook extends BookItem {
   hasRibbon?: boolean;
   ribbonMode?: "auto" | "pinned";
   ribbonLabel?: string;
-  stickyBandsCount?: number;
   currentPage?: number;
   totalPages?: number;
   favourite?: boolean;
@@ -89,6 +88,7 @@ export function BookCoverPreview({
 interface WoodBookcaseShelfProps {
   books: LibraryBook[];
   isGuest?: boolean;
+  interactive?: boolean;
   defaultPerRow?: number;
   minShelves?: number;
   caption?: string;
@@ -108,6 +108,7 @@ interface WoodBookcaseShelfProps {
 export function WoodBookcaseShelf({
   books,
   isGuest = false,
+  interactive = true,
   defaultPerRow = 8,
   minShelves = 1,
   caption,
@@ -199,26 +200,21 @@ export function WoodBookcaseShelf({
                           book.hasRibbon && book.ribbonMode === "pinned"
                         );
 
-                        return (
-                          <button
-                            key={book.id}
-                            type="button"
-                            onClick={() => setPreviewBookId(book.id)}
-                            aria-label={`Preview ${book.title}`}
-                            title={
-                              hasMarkedRibbon && book.ribbonLabel
-                                ? `${book.title} (${book.format.toUpperCase()}) · Ribbon: ${book.ribbonLabel}`
-                                : `${book.title} (${book.format.toUpperCase()}) · Click to preview page`
-                            }
-                            style={
-                              {
-                                "--spine-h": `${spine.mobileH}px`,
-                                "--spine-h-sm": `${spine.desktopH}px`,
-                                zIndex: idx + 1,
-                              } as CSSProperties
-                            }
-                            className="book-spine group relative h-[calc(var(--spine-h)+9px)] sm:h-[calc(var(--spine-h-sm)+12px)] w-[51px] sm:w-[62px] shrink-0 text-left hover:!z-30 focus-visible:!z-30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                          >
+                        const spineProps = {
+                          style: {
+                            "--spine-h": `${spine.mobileH}px`,
+                            "--spine-h-sm": `${spine.desktopH}px`,
+                            zIndex: idx + 1,
+                          } as CSSProperties,
+                          title: interactive
+                            ? hasMarkedRibbon && book.ribbonLabel
+                              ? `${book.title} (${book.format.toUpperCase()}) · Ribbon: ${book.ribbonLabel}`
+                              : `${book.title} (${book.format.toUpperCase()}) · Click to preview page`
+                            : `${book.title} (${book.format.toUpperCase()})`,
+                        };
+
+                        const spineContent = (
+                          <>
                             {/* Subtle Cast Floor & Neighbor Shadow */}
                             <span
                               aria-hidden="true"
@@ -329,6 +325,31 @@ export function WoodBookcaseShelf({
                                 }}
                               />
                             )}
+                          </>
+                        );
+
+                        if (!interactive) {
+                          return (
+                            <div
+                              key={book.id}
+                              {...spineProps}
+                              className="relative h-[calc(var(--spine-h)+9px)] sm:h-[calc(var(--spine-h-sm)+12px)] w-[51px] sm:w-[62px] shrink-0 cursor-default select-none text-left"
+                            >
+                              {spineContent}
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <button
+                            key={book.id}
+                            type="button"
+                            onClick={() => setPreviewBookId(book.id)}
+                            aria-label={`Preview ${book.title}`}
+                            {...spineProps}
+                            className="book-spine group relative h-[calc(var(--spine-h)+9px)] sm:h-[calc(var(--spine-h-sm)+12px)] w-[51px] sm:w-[62px] shrink-0 text-left hover:!z-30 focus-visible:!z-30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                          >
+                            {spineContent}
                           </button>
                         );
                       })}
@@ -393,15 +414,17 @@ export function WoodBookcaseShelf({
         )}
       </div>
 
-      <BookQuickPreviewDialog
-        book={previewBook}
-        isGuest={isGuest}
-        onClose={() => setPreviewBookId(null)}
-        onOpenBook={onOpenBook}
-        onDelete={onDelete}
-        onToggleFavourite={onToggleFavourite}
-        onMoveToFolder={onMoveToFolder}
-      />
+      {interactive && (
+        <BookQuickPreviewDialog
+          book={previewBook}
+          isGuest={isGuest}
+          onClose={() => setPreviewBookId(null)}
+          onOpenBook={onOpenBook}
+          onDelete={onDelete}
+          onToggleFavourite={onToggleFavourite}
+          onMoveToFolder={onMoveToFolder}
+        />
+      )}
     </>
   );
 }

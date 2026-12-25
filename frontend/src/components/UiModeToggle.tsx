@@ -8,7 +8,7 @@ export type UiMode = "dark" | "light";
 const STORAGE_KEY = "sankalp-ui-mode";
 const CHANGE_EVENT = "sankalp-ui-mode-change";
 
-function subscribe(callback: () => void) {
+export function subscribeUiMode(callback: () => void) {
   window.addEventListener("storage", callback);
   window.addEventListener(CHANGE_EVENT, callback);
   return () => {
@@ -17,7 +17,7 @@ function subscribe(callback: () => void) {
   };
 }
 
-function getSnapshot(): UiMode {
+export function getUiModeSnapshot(): UiMode {
   if (typeof window === "undefined") return "dark";
   const attr = document.documentElement.getAttribute("data-ui-mode");
   if (attr === "light" || attr === "dark") return attr;
@@ -37,7 +37,7 @@ export function setUiMode(mode: UiMode) {
 }
 
 export function useUiMode() {
-  const mode = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const mode = useSyncExternalStore(subscribeUiMode, getUiModeSnapshot, getServerSnapshot);
 
   function toggleMode() {
     setUiMode(mode === "dark" ? "light" : "dark");

@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Menu, X } from "lucide-react";
+import { ArrowLeft, Menu, Sparkles, X } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { UiModeToggle } from "@/components/UiModeToggle";
+import { SankalpLogo } from "@/components/SankalpLogo";
 import { AuthDialog } from "@/components/auth/AuthDialog";
 import { AdminContentInline } from "@/components/dashboard/AdminContentInline";
 import { BillingContentInline } from "@/components/dashboard/BillingContentInline";
@@ -21,6 +22,7 @@ import {
   getServerLibrarySnapshot,
   subscribeLibrary,
   syncCloudBooksToStore,
+  syncCloudTrashToStore,
 } from "@/lib/localBookStore";
 import {
   fetchAndHydrateWorkspaceFromDb,
@@ -39,12 +41,28 @@ const TAB_TITLES: Record<DashboardTab, string> = {
   game: "Word Flash",
 };
 
+const SECTION_TITLES: Record<ProfileSection, string> = {
+  profile: "Profile",
+  settings: "Settings",
+  billing: "Membership",
+  help: "Help",
+  admin: "Admin",
+};
+
+interface DashboardNavEntry {
+  tab: DashboardTab;
+  profileSection: ProfileSection | null;
+  readerBookId: string | null;
+}
+
 export default function DashboardPage() {
-  const { user } = useAuthSession();
+  const { user, checked } = useAuthSession();
+  const [hydratedUserId, setHydratedUserId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<DashboardTab>("home");
   const [profileSection, setProfileSection] = useState<ProfileSection | null>(null);
   const [billingPlan, setBillingPlan] = useState<BillingPlanId | null>(null);
   const [readerBookId, setReaderBookId] = useState<string | null>(null);
+  const [navHistory, setNavHistory] = useState<DashboardNavEntry[]>([]);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [authDialogMode, setAuthDialogMode] = useState<"login" | "register" | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
@@ -68,20 +86,26 @@ export default function DashboardPage() {
 
     Promise.all([
       apiFetch<BookItem[]>("/api/books"),
+      apiFetch<Array<BookItem & { deletedAtUtc?: string | null }>>("/api/books/trash").catch(
+        () => []
+      ),
       fetchAndHydrateWorkspaceFromDb().catch(() => undefined),
     ])
-      .then(([cloudBooks]) => {
+      .then(([cloudBooks, cloudTrash]) => {
         if (!active) return;
         syncCloudBooksToStore(cloudBooks);
+        syncCloudTrashToStore(cloudTrash);
         return fetchAndHydrateWorkspaceFromDb().catch(() => undefined);
       })
       .then(() => {
         if (active) {
+          setHydratedUserId(user.id);
           stopAutoSync = startWorkspaceAutoSync();
         }
       })
       .catch(() => {
         if (active) {
+          setHydratedUserId(user.id);
           stopAutoSync = startWorkspaceAutoSync();
         }
       });
@@ -137,24 +161,83 @@ export default function DashboardPage() {
     return () => window.clearTimeout(timer);
   }, []);
 
+  function pushHistoryIfChanged(next: DashboardNavEntry) {
+    if (
+      next.tab === activeTab &&
+      next.profileSection === profileSection &&
+      next.readerBookId === readerBookId
+    ) {
+      return;
+    }
+    setNavHistory((prev) => {
+      const current: DashboardNavEntry = {
+        tab: activeTab,
+        profileSection,
+        readerBookId,
+      };
+      const last = prev[prev.length - 1];
+      if (
+        last &&
+        last.tab === current.tab &&
+        last.profileSection === current.profileSection &&
+        last.readerBookId === current.readerBookId
+      ) {
+        return prev;
+      }
+      return [...prev.slice(-19), current];
+    });
+  }
+
   function handleSelectTab(tab: DashboardTab) {
+    pushHistoryIfChanged({ tab, profileSection: null, readerBookId: null });
     setActiveTab(tab);
     setProfileSection(null);
     setReaderBookId(null);
   }
 
   function handleSelectProfileSection(section: ProfileSection) {
+    pushHistoryIfChanged({ tab: activeTab, profileSection: section, readerBookId: null });
     setProfileSection(section);
     setReaderBookId(null);
   }
 
   function handleOpenBook(bookId: string) {
+    pushHistoryIfChanged({ tab: activeTab, profileSection: null, readerBookId: bookId });
     setProfileSection(null);
     setReaderBookId(bookId);
     if (typeof window !== "undefined") {
       window.scrollTo(0, 0);
     }
   }
+
+  function handleGoBack() {
+    if (navHistory.length > 0) {
+      const prevEntry = navHistory[navHistory.length - 1];
+      setNavHistory((prev) => prev.slice(0, -1));
+      setActiveTab(prevEntry.tab);
+      setProfileSection(prevEntry.profileSection);
+      setReaderBookId(prevEntry.readerBookId);
+      return;
+    }
+    if (readerBookId) {
+      setReaderBookId(null);
+      return;
+    }
+    if (profileSection) {
+      setProfileSection(null);
+    }
+  }
+
+  const prevNavEntry = navHistory[navHistory.length - 1] ?? null;
+  const backTargetLabel = prevNavEntry
+    ? prevNavEntry.readerBookId
+      ? "Reader"
+      : prevNavEntry.profileSection
+        ? SECTION_TITLES[prevNavEntry.profileSection]
+        : TAB_TITLES[prevNavEntry.tab]
+    : readerBookId || profileSection
+      ? TAB_TITLES[activeTab]
+      : null;
 
   const storedBook = readerBookId
     ? librarySnap.books.find((b) => b.id === readerBookId)
@@ -169,9 +252,26 @@ export default function DashboardPage() {
       }
     : null;
 
+  const isDashboardReady = checked && (!user?.id || hydratedUserId === user.id);
+
+  if (!isDashboardReady) {
+    return (
+      <div className="flex min-h-dvh w-full flex-col items-center justify-center gap-5 bg-[var(--bg)] px-4 text-[var(--text)]">
+        <SankalpLogo size={54} />
+        <div className="flex items-center gap-2.5 text-xs font-medium text-[var(--muted)]">
+          <span
+            aria-hidden="true"
+            className="h-4 w-4 animate-spin rounded-full border-2 border-[var(--border)] border-t-[var(--accent)]"
+          />
+          <span>Preparing your reading desk...</span>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
-      className={`dashboard-shell flex w-full flex-col gap-2 bg-[var(--bg)] p-2 text-[var(--text)] md:h-dvh md:flex-row md:overflow-hidden ${
+      className={`dashboard-shell flex w-full flex-col gap-2 overflow-x-clip bg-[var(--bg)] p-2 text-[var(--text)] md:h-dvh md:flex-row md:overflow-hidden ${
         readerBookId ? "h-dvh overflow-hidden" : "min-h-dvh"
       }`}
     >
@@ -204,38 +304,47 @@ export default function DashboardPage() {
                 {mobileNavOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
               </button>
 
-              {readerBookId ? (
+              {backTargetLabel ? (
                 <button
                   type="button"
-                  onClick={() => setReaderBookId(null)}
-                  className="inline-flex min-h-[40px] min-w-0 items-center gap-1.5 sm:gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 sm:px-3.5 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)]"
+                  onClick={handleGoBack}
+                  aria-label={`Back to ${backTargetLabel}`}
+                  title={`Back to ${backTargetLabel}`}
+                  className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--accent)]"
                 >
                   <ArrowLeft className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
-                  <span className="truncate max-w-[9rem] sm:max-w-none">Back to {TAB_TITLES[activeTab]}</span>
-                </button>
-              ) : profileSection ? (
-                <button
-                  type="button"
-                  onClick={() => setProfileSection(null)}
-                  className="inline-flex min-h-[40px] min-w-0 items-center gap-1.5 sm:gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 sm:px-3.5 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)]"
-                >
-                  <ArrowLeft className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
-                  <span className="truncate max-w-[9rem] sm:max-w-none">Back to {TAB_TITLES[activeTab]}</span>
                 </button>
               ) : (
                 <Link
                   href="/"
                   onClick={allowHomeNavigation}
                   aria-label="Back to home page"
-                  className="inline-flex min-h-[40px] items-center gap-1.5 sm:gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 sm:px-3.5 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)]"
+                  title="Home"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--accent)]"
                 >
                   <ArrowLeft className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
-                  <span>Home</span>
                 </Link>
               )}
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setReaderBookId(null);
+                  handleSelectTab("game");
+                }}
+                aria-label="Open Word Flash game"
+                title="Word Flash"
+                aria-pressed={activeTab === "game" && !profileSection && !readerBookId}
+                className={`inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border transition-colors ${
+                  activeTab === "game" && !profileSection && !readerBookId
+                    ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
+                    : "border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--accent)]"
+                }`}
+              >
+                <Sparkles className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+              </button>
               <UiModeToggle />
               <ProfileMenu
                 activeSection={profileSection}
@@ -250,7 +359,7 @@ export default function DashboardPage() {
         <section
           data-reader-scroll-root
           className={`shadow-classic-card flex flex-1 min-h-0 min-w-0 flex-col rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] ${
-            readerBookId ? "overflow-hidden" : "md:overflow-y-auto md:overscroll-contain"
+            readerBookId ? "overflow-hidden" : "overflow-x-clip md:overflow-y-auto md:overscroll-contain"
           }`}
         >
           {user?.trialExpired && profileSection !== "billing" && profileSection !== "settings" && profileSection !== "help" ? (

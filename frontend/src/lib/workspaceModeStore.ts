@@ -5,18 +5,8 @@ import { useSyncExternalStore } from "react";
 export type WorkspaceMode = "reader" | "student" | "custom";
 
 export type WorkspaceFeatureKey =
-  | "sidebarWordFlash"
-  | "dashboardStreak"
-  | "dashboardGoal"
-  | "dashboardFocus"
   | "dashboardWordFlash"
-  | "dashboardRecentBooks"
-  | "highlightsNotes"
-  | "flashcardsRevision"
-  | "speedStats"
-  | "stickyBands"
-  | "collectionsTags"
-  | "pdfOcr";
+  | "highlightsNotes";
 
 export type WorkspaceFeatures = Record<WorkspaceFeatureKey, boolean>;
 
@@ -28,7 +18,7 @@ export interface WorkspacePrefsSnapshot {
   updatedAt: string;
 }
 
-export type WorkspaceFeatureCategory = "sidebar" | "dashboard" | "reader";
+export type WorkspaceFeatureCategory = "dashboard" | "reader";
 
 export interface WorkspaceFeatureMeta {
   key: WorkspaceFeatureKey;
@@ -44,71 +34,16 @@ const WORKSPACE_EVENT = "sankalp-workspace-mode-change";
 export const STUDY_MODE_COMING_SOON = false;
 
 export const READER_FEATURES: WorkspaceFeatures = {
-  sidebarWordFlash: true,
-  dashboardStreak: true,
-  dashboardGoal: true,
-  dashboardFocus: true,
-  dashboardWordFlash: true,
-  dashboardRecentBooks: true,
-  highlightsNotes: true,
-  flashcardsRevision: false,
-  speedStats: false,
-  stickyBands: false,
-  collectionsTags: false,
-  pdfOcr: false,
+  dashboardWordFlash: false,
+  highlightsNotes: false,
 };
 
 export const STUDENT_FEATURES: WorkspaceFeatures = {
-  sidebarWordFlash: true,
-  dashboardStreak: true,
-  dashboardGoal: true,
-  dashboardFocus: true,
-  dashboardWordFlash: true,
-  dashboardRecentBooks: true,
-  highlightsNotes: true,
-  flashcardsRevision: false,
-  speedStats: true,
-  stickyBands: true,
-  collectionsTags: false,
-  pdfOcr: true,
+  dashboardWordFlash: false,
+  highlightsNotes: false,
 };
 
 export const WORKSPACE_FEATURE_META: WorkspaceFeatureMeta[] = [
-  {
-    key: "sidebarWordFlash",
-    category: "sidebar",
-    label: "Word Flash tab",
-    description:
-      "Show the Word Flash focus & streak game in the left sidebar navigation.",
-  },
-  {
-    key: "dashboardStreak",
-    category: "dashboard",
-    label: "Reading streak card",
-    description:
-      "Show your consecutive daily-goal streak and 7D/30D activity tracker on Overview.",
-  },
-  {
-    key: "speedStats",
-    category: "dashboard",
-    label: "Reading speed & rhythm",
-    description:
-      "Show the Reading speed (WPM) gauge and Weekly/Monthly rhythm chart on Overview.",
-  },
-  {
-    key: "dashboardGoal",
-    category: "dashboard",
-    label: "Daily goal ring",
-    description:
-      "Show today's page target ring and quick goal presets (10p / 20p / 35p / 50p).",
-  },
-  {
-    key: "dashboardFocus",
-    category: "dashboard",
-    label: "Deep focus card",
-    description:
-      "Show today's logged focus time, words read, and highlight/band counts.",
-  },
   {
     key: "dashboardWordFlash",
     category: "dashboard",
@@ -117,39 +52,11 @@ export const WORKSPACE_FEATURE_META: WorkspaceFeatureMeta[] = [
       "Show your Word Flash game streak, accuracy, and quick Play link on Overview.",
   },
   {
-    key: "dashboardRecentBooks",
-    category: "dashboard",
-    label: "Recent books shelf",
-    description:
-      "Show your 3D oak bookcase of recent titles on the Overview page.",
-  },
-  {
     key: "highlightsNotes",
     category: "reader",
-    label: "Ink highlights & margin notes",
+    label: "Margin notes drawer",
     description:
-      "Show the 18-ink highlighter palette, selection note creator, and slide margin notes drawer inside the reader.",
-  },
-  {
-    key: "stickyBands",
-    category: "reader",
-    label: "Writable sticky bands",
-    description:
-      "Enable physical-style removable sticky index bands you can write notes on and pin to any slide.",
-  },
-  {
-    key: "flashcardsRevision",
-    category: "reader",
-    label: "Flashcards & daily revision",
-    description:
-      "Show Active Recall flashcards, SM-2 revision queue, and one-click card creation from book selections.",
-  },
-  {
-    key: "pdfOcr",
-    category: "reader",
-    label: "PDF text & study conversion prompt",
-    description:
-      "Show scanned PDF study extraction notices when opening image-based PDFs.",
+      "Show the slide margin notes drawer and inline selection note creator inside the reader.",
   },
 ];
 
@@ -171,7 +78,6 @@ const CLIENT_UNCONFIGURED_PREFS: WorkspacePrefsSnapshot = {
 };
 
 const listeners = new Set<() => void>();
-let cachedRaw: string | null | undefined;
 let cachedSnapshot: WorkspacePrefsSnapshot = CLIENT_UNCONFIGURED_PREFS;
 
 function noopSubscribe(): () => void {
@@ -180,12 +86,8 @@ function noopSubscribe(): () => void {
 
 function featuresEqual(a: WorkspaceFeatures, b: WorkspaceFeatures): boolean {
   return (
-    a.highlightsNotes === b.highlightsNotes &&
-    a.flashcardsRevision === b.flashcardsRevision &&
-    a.speedStats === b.speedStats &&
-    a.stickyBands === b.stickyBands &&
-    a.collectionsTags === b.collectionsTags &&
-    a.pdfOcr === b.pdfOcr
+    a.dashboardWordFlash === b.dashboardWordFlash &&
+    a.highlightsNotes === b.highlightsNotes
   );
 }
 
@@ -205,54 +107,14 @@ function normalizeFeatures(
   fallback: WorkspaceFeatures,
 ): WorkspaceFeatures {
   return {
-    sidebarWordFlash:
-      typeof rawFeatures?.sidebarWordFlash === "boolean"
-        ? rawFeatures.sidebarWordFlash
-        : fallback.sidebarWordFlash,
-    dashboardStreak:
-      typeof rawFeatures?.dashboardStreak === "boolean"
-        ? rawFeatures.dashboardStreak
-        : fallback.dashboardStreak,
-    dashboardGoal:
-      typeof rawFeatures?.dashboardGoal === "boolean"
-        ? rawFeatures.dashboardGoal
-        : fallback.dashboardGoal,
-    dashboardFocus:
-      typeof rawFeatures?.dashboardFocus === "boolean"
-        ? rawFeatures.dashboardFocus
-        : fallback.dashboardFocus,
     dashboardWordFlash:
       typeof rawFeatures?.dashboardWordFlash === "boolean"
         ? rawFeatures.dashboardWordFlash
         : fallback.dashboardWordFlash,
-    dashboardRecentBooks:
-      typeof rawFeatures?.dashboardRecentBooks === "boolean"
-        ? rawFeatures.dashboardRecentBooks
-        : fallback.dashboardRecentBooks,
     highlightsNotes:
       typeof rawFeatures?.highlightsNotes === "boolean"
         ? rawFeatures.highlightsNotes
         : fallback.highlightsNotes,
-    flashcardsRevision:
-      typeof rawFeatures?.flashcardsRevision === "boolean"
-        ? rawFeatures.flashcardsRevision
-        : fallback.flashcardsRevision,
-    speedStats:
-      typeof rawFeatures?.speedStats === "boolean"
-        ? rawFeatures.speedStats
-        : fallback.speedStats,
-    stickyBands:
-      typeof rawFeatures?.stickyBands === "boolean"
-        ? rawFeatures.stickyBands
-        : fallback.stickyBands,
-    collectionsTags:
-      typeof rawFeatures?.collectionsTags === "boolean"
-        ? rawFeatures.collectionsTags
-        : fallback.collectionsTags,
-    pdfOcr:
-      typeof rawFeatures?.pdfOcr === "boolean"
-        ? rawFeatures.pdfOcr
-        : fallback.pdfOcr,
   };
 }
 
@@ -267,7 +129,6 @@ export function resetWorkspaceDefaults(): void {
 }
 
 function emitWorkspaceChange(): void {
-  cachedRaw = undefined;
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent(WORKSPACE_EVENT));
   }
@@ -319,21 +180,18 @@ export function getWorkspacePrefsSnapshot(): WorkspacePrefsSnapshot {
   if (typeof window === "undefined") {
     return SERVER_WORKSPACE_PREFS;
   }
-
-  let raw: string | null = null;
-  try {
-    raw = window.localStorage.getItem(WORKSPACE_STORAGE_KEY);
-  } catch {
-    raw = null;
-  }
-
-  if (cachedRaw !== undefined && raw === cachedRaw) {
-    return cachedSnapshot;
-  }
-
-  cachedRaw = raw;
-  cachedSnapshot = parseSnapshot(raw);
   return cachedSnapshot;
+}
+
+export function hydrateWorkspacePrefsFromCloud(raw: string | null | undefined): void {
+  if (typeof window === "undefined") return;
+  cachedSnapshot = parseSnapshot(raw ?? null);
+  emitWorkspaceChange();
+}
+
+export function resetWorkspacePrefs(): void {
+  cachedSnapshot = CLIENT_UNCONFIGURED_PREFS;
+  emitWorkspaceChange();
 }
 
 export function subscribeWorkspacePrefs(listener: () => void): () => void {
@@ -345,24 +203,14 @@ export function subscribeWorkspacePrefs(listener: () => void): () => void {
     };
   }
 
-  const handleStorage = (event: StorageEvent) => {
-    if (event.key === WORKSPACE_STORAGE_KEY || event.key === null) {
-      cachedRaw = undefined;
-      listener();
-    }
-  };
-
   const handleCustom = () => {
-    cachedRaw = undefined;
     listener();
   };
 
-  window.addEventListener("storage", handleStorage);
   window.addEventListener(WORKSPACE_EVENT, handleCustom);
 
   return () => {
     listeners.delete(listener);
-    window.removeEventListener("storage", handleStorage);
     window.removeEventListener(WORKSPACE_EVENT, handleCustom);
   };
 }
@@ -386,17 +234,7 @@ export function useWorkspacePrefs(): {
 }
 
 function writeWorkspacePrefs(next: WorkspacePrefsSnapshot): WorkspacePrefsSnapshot {
-  if (typeof window !== "undefined") {
-    try {
-      const serialized = JSON.stringify(next);
-      window.localStorage.setItem(WORKSPACE_STORAGE_KEY, serialized);
-      cachedRaw = serialized;
-      cachedSnapshot = next;
-    } catch {
-      cachedRaw = undefined;
-      cachedSnapshot = next;
-    }
-  }
+  cachedSnapshot = next;
   emitWorkspaceChange();
   return next;
 }

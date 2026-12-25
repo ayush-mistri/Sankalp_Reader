@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Menu, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { UiModeToggle } from "@/components/UiModeToggle";
 import { SankalpLogo } from "@/components/SankalpLogo";
 import { AuthDialog } from "@/components/auth/AuthDialog";
@@ -25,8 +25,42 @@ export function Navbar() {
   const { user } = useAuthSession();
   const [open, setOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
+  const [authInitialMode, setAuthInitialMode] = useState<"login" | "register">("login");
+  const [authContextNotice, setAuthContextNotice] = useState<string | null>(null);
   useScrollLock(open);
   const [oauthError, setOauthError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const authParam = params.get("auth");
+    const verifiedParam = params.get("verified");
+    const verifyErrorParam = params.get("verifyError");
+    if (authParam !== "login" && authParam !== "register" && !verifiedParam && !verifyErrorParam) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      if (authParam === "register") {
+        setAuthInitialMode("register");
+      } else {
+        setAuthInitialMode("login");
+      }
+      if (verifiedParam === "1") {
+        setAuthContextNotice("Email verified successfully. You can now sign in.");
+      }
+      if (verifyErrorParam) {
+        setOauthError(verifyErrorParam);
+      }
+      setAuthOpen(true);
+      params.delete("auth");
+      params.delete("verified");
+      params.delete("verifyError");
+      const rest = params.toString();
+      window.history.replaceState({}, "", rest ? `/?${rest}` : "/");
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useOAuthError("/", (err) => {
     setOauthError(err);
@@ -79,7 +113,7 @@ export function Navbar() {
               <button
                 type="button"
                 onClick={() => setAuthOpen(true)}
-                className="inline-flex min-h-[40px] items-center whitespace-nowrap rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 text-[13px] font-semibold text-[var(--text)] hover:border-[var(--accent)]"
+                className="inline-flex h-10 cursor-pointer items-center whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-4 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)]"
               >
                 Log in
               </button>
@@ -153,14 +187,17 @@ export function Navbar() {
 
       <AuthDialog
         open={authOpen}
-        initialMode="login"
+        initialMode={authInitialMode}
         initialError={oauthError}
+        contextNotice={authContextNotice}
         onClose={() => {
           setAuthOpen(false);
           setOauthError(null);
+          setAuthContextNotice(null);
         }}
         onSuccess={() => {
           setOauthError(null);
+          setAuthContextNotice(null);
           router.push("/dashboard");
         }}
       />

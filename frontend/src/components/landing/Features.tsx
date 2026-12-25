@@ -51,7 +51,7 @@ export function Features() {
               </li>
               <li className="flex items-start gap-2.5">
                 <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--accent-emerald)]" />
-                <span>Ink highlights, margin notes, sticky bands, and fast in-book search</span>
+                <span>Ink highlights, margin notes, and fast in-book search</span>
               </li>
               <li className="flex items-start gap-2.5">
                 <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--muted)]" />
@@ -73,7 +73,7 @@ export function Features() {
             </h3>
             <p className="text-[14px] sm:text-[15px] leading-relaxed text-[var(--muted)]">
               Track your daily page goals, train your eye-span with Word Flash, and tailor your
-              dashboard and sidebar to show only what matters to you.
+              dashboard cards and reader tools to show only what matters to you.
             </p>
             <div className="grid gap-2.5 sm:gap-3 pt-1 sm:pt-2 sm:grid-cols-2">
               <div className="hover-lift rounded-[12px] sm:rounded-[14px] border border-[var(--border)] bg-[var(--surface-2)] p-3.5 sm:p-4">

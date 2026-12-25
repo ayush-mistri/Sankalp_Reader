@@ -7,6 +7,7 @@ import { FormEvent, useEffect, useState, useSyncExternalStore } from "react";
 import { UserAvatar } from "@/components/auth/UserAvatar";
 import { StorageMeter } from "@/components/ui/StorageMeter";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { downloadPremiumInvoice } from "@/lib/invoiceDownload";
 import { apiFetch, formatBytes, setAuthSession, updateAuthUser } from "@/lib/api";
 import {
   getGuestUsedStorageBytes,
@@ -15,6 +16,7 @@ import {
   subscribeLibrary,
 } from "@/lib/localBookStore";
 import { useAuthSession } from "@/lib/useAuthSession";
+import { DisplayFontSettingsCard } from "@/components/DisplayFontControl";
 import { WorkspaceModeSettingsCard } from "@/components/dashboard/WorkspaceModeSettings";
 
 export function SettingsContentInline({
@@ -90,20 +92,12 @@ export function SettingsContentInline({
     }
   }
 
-  async function handleExportData() {
+  async function handleDownloadInvoice() {
     setError(null);
     try {
-      const res = await fetch("/api/account/export", { credentials: "include" });
-      if (!res.ok) throw new Error("Sign in to export your synced account data.");
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "sankalp-reader-export.json";
-      a.click();
-      URL.revokeObjectURL(url);
+      await downloadPremiumInvoice();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Export failed.");
+      setError(err instanceof Error ? err.message : "Could not download invoice details.");
     }
   }
 
@@ -128,10 +122,11 @@ export function SettingsContentInline({
             Settings &amp; Preferences
           </h1>
           <p className="mt-1 text-[14px] text-[var(--muted)]">
-            Customize your reading desk mode and choose which tools appear in your workspace.
+            Customize your website font style, dashboard cards, and reader tools.
           </p>
         </div>
 
+        <DisplayFontSettingsCard />
         <WorkspaceModeSettingsCard />
       </main>
     );
@@ -281,17 +276,16 @@ export function SettingsContentInline({
                 Data &amp; Privacy (GDPR)
               </h2>
               <p className="text-sm text-[var(--muted)]">
-                Download a complete JSON copy of your profile and library metadata, or permanently
-                delete your account.
+                Download your Premium invoice details, or permanently delete your account.
               </p>
               <div className="flex flex-wrap gap-3">
                 <button
                   type="button"
-                  onClick={handleExportData}
+                  onClick={handleDownloadInvoice}
                   className="inline-flex min-h-[42px] items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)]"
                 >
                   <Download className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
-                  Export My Data
+                  Download Invoice
                 </button>
                 <button
                   type="button"
@@ -354,7 +348,9 @@ export function SettingsContentInline({
                 <div className="flex items-center justify-between gap-3 py-2.5">
                   <dt className="text-[var(--muted)]">Max file size</dt>
                   <dd className="font-mono font-semibold text-[var(--text)]">
-                    {formatBytes(user.maxFileSizeBytes)} / book
+                    {user.maxFileSizeBytes > 0
+                      ? `${formatBytes(user.maxFileSizeBytes)} / book`
+                      : "No per-file limit"}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-3 py-2.5">

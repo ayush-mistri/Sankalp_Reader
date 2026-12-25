@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { X } from "lucide-react";
+import { MailCheck, X } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { SankalpLogo } from "@/components/SankalpLogo";
@@ -11,7 +10,8 @@ import type { AuthResponse } from "@/lib/types";
 
 interface RegisterResponse {
   message: string;
-  devVerificationPath?: string | null;
+  pendingToken: string;
+  devOtpCode?: string | null;
 }
 
 interface AuthDialogProps {
@@ -68,6 +68,10 @@ function AuthDialogInner({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(initialError);
+  const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState("");
+  const [verifyingCode, setVerifyingCode] = useState(false);
+  const [resendingCode, setResendingCode] = useState(false);
   const [registerResult, setRegisterResult] = useState<RegisterResponse | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -105,6 +109,8 @@ function AuthDialogInner({
   async function handleRegisterSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setVerifyNotice(null);
+    setOtpCode("");
     setRegisterResult(null);
     setSubmitting(true);
     try {
@@ -124,9 +130,67 @@ function AuthDialogInner({
     }
   }
 
+  async function handleVerifyCodeSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!registerResult?.pendingToken) return;
+    const cleanCode = otpCode.replace(/\D/g, "").slice(0, 6);
+    if (cleanCode.length !== 6) {
+      setError("Please enter the 6-digit verification code.");
+      return;
+    }
+
+    setError(null);
+    setVerifyingCode(true);
+    try {
+      const auth = await apiFetch<AuthResponse>(
+        "/api/auth/verify-email-code",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            pendingToken: registerResult.pendingToken,
+            code: cleanCode,
+          }),
+        },
+        false
+      );
+      setAuthSession(auth.accessToken, auth.user);
+      onClose();
+      onSuccess?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Verification failed.");
+    } finally {
+      setVerifyingCode(false);
+    }
+  }
+
+  async function handleResendCode() {
+    setError(null);
+    setVerifyNotice(null);
+    setResendingCode(true);
+    try {
+      const data = await apiFetch<RegisterResponse>(
+        "/api/auth/register",
+        {
+          method: "POST",
+          body: JSON.stringify({ fullName, email, password }),
+        },
+        false
+      );
+      setRegisterResult(data);
+      setOtpCode("");
+      setVerifyNotice("A new 6-digit code has been sent to your email.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to resend code.");
+    } finally {
+      setResendingCode(false);
+    }
+  }
+
   function switchMode(nextMode: "login" | "register") {
     setMode(nextMode);
     setError(null);
+    setVerifyNotice(null);
+    setOtpCode("");
     setRegisterResult(null);
   }
 
@@ -253,6 +317,12 @@ function AuthDialogInner({
                     />
                   </div>
 
+                  {verifyNotice && (
+                    <p className="rounded-[10px] border border-[var(--accent)]/40 bg-[var(--surface-2)] px-3.5 py-2 text-xs font-medium text-[var(--accent)]">
+                      {verifyNotice}
+                    </p>
+                  )}
+
                   {error && (
                     <p
                       role="alert"
@@ -284,14 +354,16 @@ function AuthDialogInner({
               className="panel-enter mt-4 flex flex-1 flex-col justify-between"
             >
               <div className="my-auto py-2">
-                <div className="text-center">
-                  <h2 className="font-serif text-2xl font-semibold text-[var(--text)]">
-                    Begin your library
-                  </h2>
-                  <p className="mt-1 text-xs text-[var(--muted)]">
-                    Try every feature free for 7 days with a 100 MB vault.
-                  </p>
-                </div>
+                {!registerResult && (
+                  <div className="text-center">
+                    <h2 className="font-serif text-2xl font-semibold text-[var(--text)]">
+                      Begin your library
+                    </h2>
+                    <p className="mt-1 text-xs text-[var(--muted)]">
+                      Try every feature free for 7 days with a 100 MB vault.
+                    </p>
+                  </div>
+                )}
 
                 {contextNotice && !registerResult && (
                   <p className="mt-3 rounded-[10px] border border-[var(--accent)]/40 bg-[var(--surface-2)] px-3.5 py-2 text-center text-xs text-[var(--text)]">
@@ -300,29 +372,105 @@ function AuthDialogInner({
                 )}
 
                 {registerResult ? (
-                  <div className="mt-5 space-y-3">
-                    <p className="rounded-[12px] border border-[var(--accent)]/40 bg-[var(--surface-2)] px-4 py-3 text-center text-xs text-[var(--text)]">
-                      {registerResult.message}
+                  <form onSubmit={handleVerifyCodeSubmit} className="space-y-4 text-center">
+                    <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-full border border-[var(--accent)]/35 bg-[var(--surface-2)] text-[var(--accent)]">
+                      <MailCheck className="h-6 w-6" strokeWidth={1.75} />
+                    </div>
+
+                    <div>
+                      <h2 className="font-serif text-2xl font-semibold text-[var(--text)]">
+                        Verify your email
+                      </h2>
+                      <p className="mt-1.5 text-xs text-[var(--muted)]">
+                        Enter the 6-digit verification code sent to{" "}
+                        <span className="font-semibold text-[var(--text)]">{email}</span>.
+                      </p>
+                    </div>
+
+                    <div className="text-left">
+                      <label
+                        htmlFor="dialog-verify-code"
+                        className="block text-center text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]"
+                      >
+                        6-Digit Verification Code
+                      </label>
+                      <input
+                        id="dialog-verify-code"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        autoFocus
+                        maxLength={6}
+                        value={otpCode}
+                        onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        placeholder="000000"
+                        className="mt-1.5 block w-full rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3 text-center font-mono text-2xl font-bold tracking-[0.45em] text-[var(--text)] placeholder:text-[var(--muted)]/40 focus:border-[var(--accent)] focus:outline-none"
+                      />
+                    </div>
+
+                    <p className="text-[11px] leading-relaxed text-[var(--muted)]">
+                      Your account will be created once you verify this code. Check your spam
+                      folder if you don&apos;t see the email.
                     </p>
 
-                    {registerResult.devVerificationPath && (
-                      <Link
-                        href={registerResult.devVerificationPath}
-                        onClick={onClose}
-                        className="flex min-h-[42px] w-full items-center justify-center rounded-[10px] bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
-                      >
-                        Verify Email Now (Dev Mode)
-                      </Link>
+                    {verifyNotice && (
+                      <p className="rounded-[10px] border border-[var(--accent)]/40 bg-[var(--surface-2)] px-3.5 py-2 text-xs font-medium text-[var(--accent)]">
+                        {verifyNotice}
+                      </p>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => switchMode("login")}
-                      className="min-h-[42px] w-full rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-4 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)]"
-                    >
-                      Continue to Sign in
-                    </button>
-                  </div>
+                    {error && (
+                      <p
+                        role="alert"
+                        className="rounded-[10px] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3.5 py-2 text-xs text-[var(--danger-text)]"
+                      >
+                        {error}
+                      </p>
+                    )}
+
+                    {registerResult.devOtpCode && (
+                      <button
+                        type="button"
+                        onClick={() => setOtpCode(registerResult.devOtpCode ?? "")}
+                        className="w-full cursor-pointer rounded-[10px] border border-dashed border-[var(--accent)]/50 bg-[var(--surface-2)] px-3 py-2 text-[11px] font-semibold text-[var(--accent)] hover:border-[var(--accent)]"
+                      >
+                        Fill Dev Code ({registerResult.devOtpCode})
+                      </button>
+                    )}
+
+                    <div className="space-y-2 pt-1">
+                      <button
+                        type="submit"
+                        disabled={verifyingCode || otpCode.length !== 6}
+                        className="min-h-[44px] w-full cursor-pointer rounded-[10px] bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
+                      >
+                        {verifyingCode ? "Verifying & Creating Account..." : "Verify & Create Account"}
+                      </button>
+
+                      <div className="flex items-center justify-between pt-1 text-[11px]">
+                        <button
+                          type="button"
+                          disabled={resendingCode}
+                          onClick={() => void handleResendCode()}
+                          className="cursor-pointer font-semibold text-[var(--accent)] hover:underline disabled:opacity-50"
+                        >
+                          {resendingCode ? "Sending..." : "Resend code"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRegisterResult(null);
+                            setOtpCode("");
+                            setVerifyNotice(null);
+                            setError(null);
+                          }}
+                          className="cursor-pointer font-medium text-[var(--muted)] hover:text-[var(--text)]"
+                        >
+                          Use a different email
+                        </button>
+                      </div>
+                    </div>
+                  </form>
                 ) : (
                   <div className="mt-4">
                     <GoogleSignInButton returnUrl={oauthReturnUrl} onError={setError} />
@@ -394,7 +542,13 @@ function AuthDialogInner({
                       />
                     </div>
 
-                    {error && (
+                    {verifyNotice && (
+                    <p className="rounded-[10px] border border-[var(--accent)]/40 bg-[var(--surface-2)] px-3.5 py-2 text-xs font-medium text-[var(--accent)]">
+                      {verifyNotice}
+                    </p>
+                  )}
+
+                  {error && (
                       <p
                         role="alert"
                         className="rounded-[10px] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3.5 py-2 text-xs text-[var(--danger-text)]"

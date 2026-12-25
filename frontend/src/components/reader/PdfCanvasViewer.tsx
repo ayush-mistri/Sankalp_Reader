@@ -524,13 +524,13 @@ export function PdfCanvasViewer({
               disabled={safePage <= 1 || isLoadingDoc}
               onClick={() => goToPage(safePage - 1)}
               aria-label="Previous PDF page"
-              className="inline-flex min-h-[34px] sm:min-h-[36px] items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-2.5 sm:px-4 font-semibold text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
+              className="inline-flex [@media(pointer:coarse)]:hidden min-h-[34px] sm:min-h-[36px] items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-2.5 sm:px-4 font-semibold text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
             >
               <ChevronLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               <span>Back</span>
             </button>
 
-            <span className="px-1.5 sm:px-2.5 font-mono text-[11px] sm:text-xs font-medium text-[var(--muted)] tabular-nums">
+            <span className="px-2 sm:px-2.5 font-mono text-[11px] sm:text-xs font-medium text-[var(--muted)] tabular-nums">
               {safePage} / {totalPages}
             </span>
 
@@ -539,7 +539,7 @@ export function PdfCanvasViewer({
               disabled={safePage >= totalPages || isLoadingDoc}
               onClick={() => goToPage(safePage + 1)}
               aria-label="Next PDF page"
-              className="inline-flex min-h-[34px] sm:min-h-[36px] items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 sm:px-4 font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40"
+              className="inline-flex [@media(pointer:coarse)]:hidden min-h-[34px] sm:min-h-[36px] items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 sm:px-4 font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40"
             >
               <span>Next</span>
               <ChevronRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />

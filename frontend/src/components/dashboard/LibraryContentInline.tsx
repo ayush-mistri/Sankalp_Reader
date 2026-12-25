@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { ChangeEvent, DragEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { BookFrontCover } from "@/components/library/BookFrontCover";
 import {
   BookshelfSpines,
   type LibraryBook,
@@ -45,7 +46,6 @@ import {
   type LibraryFolder,
   type StoredLibraryBook,
 } from "@/lib/localBookStore";
-import { useWorkspacePrefs } from "@/lib/workspaceModeStore";
 import { useAuthSession } from "@/lib/useAuthSession";
 import { useScrollLock } from "@/lib/useScrollLock";
 
@@ -58,9 +58,6 @@ export function LibraryContentInline({
 }) {
   const { user } = useAuthSession();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const { prefs: workspacePrefs } = useWorkspacePrefs();
-  const showCollections = workspacePrefs.features.collectionsTags;
-  const showHighlights = workspacePrefs.features.highlightsNotes;
   const { books, trash } = useSyncExternalStore(
     subscribeLibrary,
     getLibrarySnapshot,
@@ -92,9 +89,8 @@ export function LibraryContentInline({
   useScrollLock(Boolean(pendingUploadFile));
   const [pendingDeleteFolder, setPendingDeleteFolder] = useState<LibraryFolder | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "reading" | "finished" | "unread" | "favourites">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "favourites">("all");
   const [formatFilter, setFormatFilter] = useState<"all" | "pdf" | "epub" | "txt">("all");
-  const [collectionFilter, setCollectionFilter] = useState<string>("All");
 
   const [isDragging, setIsDragging] = useState(false);
   const [uploadingTitle, setUploadingTitle] = useState<string | null>(null);
@@ -117,27 +113,19 @@ export function LibraryContentInline({
   const [editAuthor, setEditAuthor] = useState("");
   const [editCollection, setEditCollection] = useState("");
 
-  const maxFileBytes = user ? user.maxFileSizeBytes : 25 * 1024 * 1024;
-
-  const collections = useMemo(() => {
-    const set = new Set(books.map((b) => b.collection).filter(Boolean));
-    return ["All", ...Array.from(set)];
-  }, [books]);
+  const maxFileBytes =
+    user?.plan?.toLowerCase() === "premium" || user?.isAdmin
+      ? 0
+      : user
+        ? user.maxFileSizeBytes
+        : 25 * 1024 * 1024;
 
   const filteredBooks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return books
       .filter((b) => {
-        if (showCollections && collectionFilter !== "All" && b.collection !== collectionFilter) return false;
         if (formatFilter !== "all" && b.format !== formatFilter) return false;
         if (statusFilter === "favourites" && !b.favourite) return false;
-        if (
-          statusFilter !== "all" &&
-          statusFilter !== "favourites" &&
-          (b.status ?? "unread") !== statusFilter
-        ) {
-          return false;
-        }
         if (!q) return true;
         return (
           b.title.toLowerCase().includes(q) ||
@@ -146,7 +134,14 @@ export function LibraryContentInline({
         );
       })
       .sort((a, b) => new Date(b.createdAtUtc).getTime() - new Date(a.createdAtUtc).getTime());
-  }, [books, searchQuery, statusFilter, formatFilter, collectionFilter, showCollections]);
+  }, [books, searchQuery, statusFilter, formatFilter]);
+
+  const shelfBooks = useMemo(() => {
+    const validFolderIds = new Set(folders.map((f) => f.id));
+    return filteredBooks.filter(
+      (b) => !(b.folders ?? []).some((fid) => validFolderIds.has(fid))
+    );
+  }, [filteredBooks, folders]);
 
   async function handleFileProcess(
     file: File,
@@ -170,7 +165,7 @@ export function LibraryContentInline({
       setUploadError("Unsupported file type. Please choose a PDF, EPUB, or TXT file.");
       return;
     }
-    if (file.size > maxFileBytes) {
+    if (maxFileBytes > 0 && file.size > maxFileBytes) {
       const mbLimit = Math.round(maxFileBytes / (1024 * 1024));
       setUploadError(`File exceeds your ${mbLimit} MB per-file limit.`);
       return;
@@ -241,7 +236,6 @@ export function LibraryContentInline({
                 favourite: false,
                 lastRead: "Uploaded",
                 highlightsCount: 0,
-                stickyBandsCount: 0,
               }
             : undefined);
         if (resolvedExisting) {
@@ -280,7 +274,7 @@ export function LibraryContentInline({
       setUploadError("Unsupported file type. Please choose a PDF, EPUB, or TXT file.");
       return;
     }
-    if (file.size > maxFileBytes) {
+    if (maxFileBytes > 0 && file.size > maxFileBytes) {
       const mbLimit = Math.round(maxFileBytes / (1024 * 1024));
       setUploadError(`File exceeds your ${mbLimit} MB per-file limit.`);
       return;
@@ -314,7 +308,7 @@ export function LibraryContentInline({
     if (mode === "permanent") {
       if (!book.id.startsWith("local-") && !book.id.startsWith("demo-")) {
         try {
-          await apiFetch<void>(`/api/books/${book.id}`, { method: "DELETE" });
+          await apiFetch<void>(`/api/books/${book.id}/permanent`, { method: "DELETE" });
           if (user) {
             updateAuthUser({
               usedStorageBytes: Math.max(0, (user.usedStorageBytes ?? 0) - book.sizeBytes),
@@ -331,16 +325,26 @@ export function LibraryContentInline({
     if (!trashed) return;
     setUndoBook(trashed);
     if (recentUpload?.id === book.id) setRecentUpload(null);
+    if (!book.id.startsWith("local-") && !book.id.startsWith("demo-")) {
+      apiFetch<void>(`/api/books/${book.id}`, { method: "DELETE" }).catch(() => {});
+    }
   }
 
   function handleUndoDelete() {
     if (!undoBook) return;
-    restoreBookFromTrash(undoBook.id);
+    const targetId = undoBook.id;
+    restoreBookFromTrash(targetId);
     setUndoBook(null);
+    if (!targetId.startsWith("local-") && !targetId.startsWith("demo-")) {
+      apiFetch(`/api/books/${targetId}/restore`, { method: "POST" }).catch(() => {});
+    }
   }
 
   function handleRestoreFromTrash(book: StoredLibraryBook) {
     restoreBookFromTrash(book.id);
+    if (!book.id.startsWith("local-") && !book.id.startsWith("demo-")) {
+      apiFetch(`/api/books/${book.id}/restore`, { method: "POST" }).catch(() => {});
+    }
   }
 
   async function handleDownloadBook(book: StoredLibraryBook) {
@@ -445,28 +449,28 @@ export function LibraryContentInline({
       </div>
 
       {/* Featured Study Shelf Summary */}
-      <div className="panel-enter hover-lift shadow-classic-card flex items-center gap-3 sm:gap-4 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-3.5 sm:p-4">
-        <div className="photo-zoom shadow-classic-photo h-12 w-16 sm:h-16 sm:w-24 shrink-0 overflow-hidden rounded-[8px] border border-[var(--border)]">
-          <img
-            src="/images/classic-shelf.jpg"
-            alt="Curated cloth-bound books on dark oak bookshelf"
-            className="h-full w-full object-cover"
-          />
+      {!showTrash && (
+        <div className="panel-enter hover-lift shadow-classic-card flex items-center gap-3 sm:gap-4 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-3.5 sm:p-4">
+          <div className="photo-zoom shadow-classic-photo h-12 w-16 sm:h-16 sm:w-24 shrink-0 overflow-hidden rounded-[8px] border border-[var(--border)]">
+            <img
+              src="/images/classic-shelf.jpg"
+              alt="Curated cloth-bound books on dark oak bookshelf"
+              className="h-full w-full object-cover"
+            />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
+              Library Summary
+            </p>
+            <p className="mt-0.5 font-serif text-[15px] sm:text-base font-semibold text-[var(--text)]">
+              {books.length} active titles · {books.filter((b) => b.favourite).length} favourites
+            </p>
+            <p className="text-xs text-[var(--muted)]">
+              Organized across 3D shelf and folder views.
+            </p>
+          </div>
         </div>
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
-            {showCollections ? "Collection Summary" : "Library Summary"}
-          </p>
-          <p className="mt-0.5 font-serif text-[15px] sm:text-base font-semibold text-[var(--text)]">
-            {books.length} active titles · {books.filter((b) => b.favourite).length} favourites
-          </p>
-          <p className="text-xs text-[var(--muted)]">
-            {showCollections
-              ? `Sorted cleanly across ${collections.length - 1} topic shelves.`
-              : "Organized across 3D shelf and grid views."}
-          </p>
-        </div>
-      </div>
+      )}
 
       {isDragging && (
         <div className="rounded-[16px] border-2 border-dashed border-[var(--accent)] bg-[var(--surface)] p-6 text-center text-sm font-semibold text-[var(--accent)]">
@@ -623,40 +627,66 @@ export function LibraryContentInline({
             Trash is empty.
           </div>
         ) : (
-          <ul className="space-y-3">
-            {trash.map((book) => (
-              <li
-                key={book.id}
-                className="shadow-classic-card flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-4"
-              >
-                <div>
-                  <p className="font-serif text-base font-semibold text-[var(--text)]">{book.title}</p>
-                  <p className="text-xs text-[var(--muted)]">
-                    {book.author} ·{" "}
-                    {book.id.startsWith("demo-") ? "Sample book" : formatBytes(book.sizeBytes)} ·
-                    Deleted {book.deletedAt}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleRestoreFromTrash(book)}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--accent-fg)]"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Restore
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPendingDelete({ mode: "permanent", book })}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 text-xs font-semibold text-[var(--danger-text)]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Delete forever
-                  </button>
-                </div>
-              </li>
-            ))}
+          <ul className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+            {trash.map((book) => {
+              const progress = book.progressPercent ?? 0;
+              return (
+                <li
+                  key={book.id}
+                  className="shadow-classic-card flex items-center justify-between gap-2.5 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <div className="w-16 shrink-0 overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] shadow-sm">
+                      <BookFrontCover
+                        title={book.title}
+                        author={book.author}
+                        format={book.format}
+                        coverDataUrl={book.coverDataUrl}
+                        compact
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-serif text-sm font-semibold text-[var(--text)]">
+                        {book.title}
+                      </p>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[var(--muted)]">
+                        <span className="font-mono text-[10px] font-semibold text-[var(--text)]">
+                          {progress > 0 ? `${progress}%` : "Unread"}
+                        </span>
+                        {book.currentPage && book.totalPages ? (
+                          <span className="font-mono text-[10px]">
+                            · p.{book.currentPage}/{book.totalPages}
+                          </span>
+                        ) : null}
+                        <span className="text-[10px]">
+                          · {book.id.startsWith("demo-") ? "Sample" : formatBytes(book.sizeBytes)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleRestoreFromTrash(book)}
+                      title="Restore book"
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-[8px] bg-[var(--accent)] px-2.5 text-[11px] font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>Restore</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPendingDelete({ mode: "permanent", book })}
+                      aria-label={`Delete ${book.title} forever`}
+                      title="Delete forever"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-text)]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )
       ) : (
@@ -703,7 +733,7 @@ export function LibraryContentInline({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
               <div className="flex flex-wrap gap-1 sm:gap-1.5">
-                {(["all", "reading", "finished", "unread", "favourites"] as const).map((f) => (
+                {(["all", "favourites"] as const).map((f) => (
                   <button
                     key={f}
                     type="button"
@@ -748,31 +778,11 @@ export function LibraryContentInline({
                 ))}
               </div>
             </div>
-
-            {showCollections && (
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                <span className="font-medium text-[var(--muted)]">Collection:</span>
-                {collections.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setCollectionFilter(c)}
-                    className={`min-h-[32px] rounded-[8px] border px-3 font-medium ${
-                      collectionFilter === c
-                        ? "border-[var(--accent)] bg-[var(--surface-2)] text-[var(--accent)]"
-                        : "border-transparent text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
-                    }`}
-                  >
-                    {c}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
 
           {view === "shelf" ? (
             <BookshelfSpines
-              books={filteredBooks}
+              books={shelfBooks}
               view="shelf"
               isGuest={false}
               onDelete={handleSoftDelete}
@@ -983,10 +993,8 @@ export function LibraryContentInline({
                         const count = books.filter((b) => b.folders?.includes(folder.id)).length;
                         const isOver = dragOverFolderId === folder.id;
                         return (
-                          <button
+                          <div
                             key={folder.id}
-                            type="button"
-                            onClick={() => setActiveFolderId(folder.id)}
                             onDragOver={(e) => {
                               e.preventDefault();
                               setDragOverFolderId(folder.id);
@@ -1004,26 +1012,44 @@ export function LibraryContentInline({
                                 setDraggingBookId(null);
                               }
                             }}
-                            className={`hover-lift shadow-classic-card flex items-center gap-2.5 rounded-[12px] border px-3 py-2.5 text-left transition-all ${
+                            className={`hover-lift shadow-classic-card group flex items-center justify-between gap-2 rounded-[12px] border px-3 py-2.5 transition-all ${
                               isOver
                                 ? "border-[var(--accent)] bg-[var(--surface-2)] ring-2 ring-[var(--accent)]/40"
                                 : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--accent)]"
                             }`}
                           >
-                            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--accent)]">
-                              <Folder className="h-4 w-4" />
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate font-serif text-sm font-semibold text-[var(--text)]">
-                                {folder.name}
-                              </p>
-                              <p className="font-mono text-[10px] text-[var(--muted)] tabular-nums">
-                                {isOver
-                                  ? "Drop book here"
-                                  : `${count} ${count === 1 ? "book" : "books"}`}
-                              </p>
-                            </div>
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => setActiveFolderId(folder.id)}
+                              className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                            >
+                              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--accent)]">
+                                <Folder className="h-4 w-4" />
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate font-serif text-sm font-semibold text-[var(--text)]">
+                                  {folder.name}
+                                </p>
+                                <p className="font-mono text-[10px] text-[var(--muted)] tabular-nums">
+                                  {isOver
+                                    ? "Drop book here"
+                                    : `${count} ${count === 1 ? "book" : "books"}`}
+                                </p>
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setPendingDeleteFolder(folder);
+                              }}
+                              aria-label={`Delete folder ${folder.name}`}
+                              title={`Delete folder ${folder.name}`}
+                              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] text-[var(--muted)] transition-colors hover:bg-[var(--danger-bg)] hover:text-[var(--danger-text)]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            </button>
+                          </div>
                         );
                       })}
                     </div>

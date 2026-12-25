@@ -118,6 +118,9 @@
 @theme inline {
   --color-background: var(--bg);
   --color-foreground: var(--text);
+}
+
+@theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-serif: var(--font-newsreader), "Nirmala UI", ui-serif, Georgia, serif;
 }
@@ -128,6 +131,61 @@ html {
   font-size: 15px;
   scroll-behavior: auto;
   scroll-padding-top: 84px;
+}
+
+html[data-ui-font="inter"] {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+html[data-ui-font="jakarta"] {
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+}
+
+html[data-ui-font="dm-sans"] {
+  --font-sans: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+html[data-ui-font="outfit"] {
+  --font-sans: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
+}
+
+html[data-ui-font="poppins"] {
+  --font-sans: var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
+}
+
+html[data-ui-font="newsreader"] {
+  --font-sans: var(--font-newsreader), "Nirmala UI", ui-serif, Georgia, serif;
+  --font-serif: var(--font-newsreader), "Nirmala UI", ui-serif, Georgia, serif;
+}
+
+html[data-ui-font="lora"] {
+  --font-sans: var(--font-lora), ui-serif, Georgia, serif;
+  --font-serif: var(--font-lora), ui-serif, Georgia, serif;
+}
+
+html[data-ui-font="merriweather"] {
+  --font-sans: var(--font-merriweather), ui-serif, Georgia, serif;
+  --font-serif: var(--font-merriweather), ui-serif, Georgia, serif;
+}
+
+html[data-ui-font="playfair"] {
+  --font-sans: var(--font-playfair), ui-serif, Georgia, serif;
+  --font-serif: var(--font-playfair), ui-serif, Georgia, serif;
+}
+
+html[data-ui-font="atkinson"] {
+  --font-sans: var(--font-atkinson), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-atkinson), ui-sans-serif, system-ui, sans-serif;
+}
+
+html[data-ui-font="mono"] {
+  --font-sans: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
+  --font-serif: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
 }
 
 body {

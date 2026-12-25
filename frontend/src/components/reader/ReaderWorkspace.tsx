@@ -10,13 +10,12 @@ import {
   ChevronRight,
   ChevronUp,
   CornerUpLeft,
+  Eraser,
   Highlighter,
   Layers,
   List,
   Lock,
-  MessageSquarePlus,
   Pause,
-  Pencil,
   Play,
   RotateCcw,
   ScrollText,
@@ -25,7 +24,6 @@ import {
   SkipForward,
   Square,
   StickyNote,
-  Tag,
   Trash2,
   Type,
   Volume2,
@@ -39,12 +37,9 @@ import { parseEpubBlob } from "@/lib/epubParser";
 import type { ParsedChapter } from "@/lib/epubParser";
 import {
   type BookRibbon,
-  type StickyBand,
-  type StickyBandColor,
   clearBookRibbon,
   getBookHighlights,
   getBookRibbon,
-  getBookStickyBands,
   getLibrarySnapshot,
   loadLocalBookContent,
   MAX_HUMAN_WPM,
@@ -52,320 +47,40 @@ import {
   recordReadingActivity,
   saveBookHighlights,
   saveBookRibbon,
-  saveBookStickyBands,
+  updateBookCover,
   updateBookReadingProgress,
 } from "@/lib/localBookStore";
 import {
-  dismissStudyHint,
-  setWorkspaceMode,
-  STUDY_MODE_COMING_SOON,
   useWorkspacePrefs,
 } from "@/lib/workspaceModeStore";
+import { getReaderDisplayPrefs, setReaderDisplayPrefs } from "@/lib/workspaceSync";
 
-export type InkType = "idea" | "quote" | "doubt" | "todo";
+import {
+  buildSpeechChunks,
+  collectSearchOccurrences,
+  DEFAULT_SLIDE_BUDGET,
+  detectBookLanguage,
+  findSlideIndexForParagraph,
+  FONT_SIZE_PRESETS,
+  formatSpeechRate,
+  getTopVisibleParagraphIndex,
+  hexToRgba,
+  INK_OPTIONS,
+  paginateParagraphs,
+  PALETTE_COLORS,
+  parseReaderImageParagraph,
+  pickDefaultVoiceForLanguage,
+  sortVoicesForLanguage,
+  SPEECH_SPEED_PRESETS,
+  toActualSpeechRate,
+  type BookSlide,
+  type InkType,
+  type ReaderHighlight,
+  type SlideLayoutBudget,
+  type SpeechChunk,
+} from "./readerUtils";
 
-export interface ReaderHighlight {
-  id: string;
-  paragraphIndex: number;
-  text: string;
-  ink: InkType;
-  colorHex?: string;
-  note?: string;
-  isFlashcard?: boolean;
-}
-
-export interface BookSlide {
-  index: number;
-  items: { index: number; text: string }[];
-}
-
-export interface SlideLayoutBudget {
-  targetLines: number;
-  charsPerLine: number;
-}
-
-interface SearchOccurrence {
-  slideIndex: number;
-  itemIdx: number;
-  paragraphIndex: number;
-  charOffset: number;
-}
-
-function collectSearchOccurrences(
-  query: string,
-  isSlides: boolean,
-  slides: BookSlide[],
-  paragraphs: string[]
-): SearchOccurrence[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return [];
-  const results: SearchOccurrence[] = [];
-
-  const pushMatches = (text: string, slideIndex: number, itemIdx: number, paragraphIndex: number) => {
-    const lower = text.toLowerCase();
-    let pos = 0;
-    while (pos < lower.length) {
-      const hit = lower.indexOf(q, pos);
-      if (hit === -1) break;
-      results.push({ slideIndex, itemIdx, paragraphIndex, charOffset: hit });
-      pos = hit + q.length;
-    }
-  };
-
-  if (isSlides) {
-    for (const s of slides) {
-      for (let itemIdx = 0; itemIdx < s.items.length; itemIdx++) {
-        pushMatches(s.items[itemIdx].text, s.index, itemIdx, s.items[itemIdx].index);
-      }
-    }
-  } else {
-    for (let idx = 0; idx < paragraphs.length; idx++) {
-      pushMatches(paragraphs[idx], 0, idx, idx);
-    }
-  }
-
-  return results;
-}
-
-const DEFAULT_SLIDE_BUDGET: SlideLayoutBudget = {
-  targetLines: 26,
-  charsPerLine: 94,
-};
-
-const PARA_GAP_LINES = 0.52;
-
-function estimateVisualLines(text: string, charsPerLine: number): number {
-  const effectiveChars = Math.max(32, charsPerLine);
-  return Math.max(1, Math.ceil(text.length / effectiveChars));
-}
-
-function splitIntoSentences(text: string): string[] {
-  const trimmed = text.trim();
-  if (!trimmed) return [];
-  const words = trimmed.split(/\s+/);
-  const sentences: string[] = [];
-  let current: string[] = [];
-  const abbr = /^(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|No|Vol|Fig|Ch|pp|vs|etc|e\.g|i\.e|[A-Z])\.$/i;
-
-  for (let i = 0; i < words.length; i++) {
-    const word = words[i];
-    current.push(word);
-    const bareWord = word.replace(/["”’')\]]+$/, "");
-    const endsSentence = /[.!?]["”’')\]]*$/.test(word) && !abbr.test(bareWord);
-    if (endsSentence && current.join(" ").length >= 24) {
-      sentences.push(current.join(" "));
-      current = [];
-    }
-  }
-  if (current.length > 0) {
-    const tail = current.join(" ");
-    if (sentences.length > 0 && tail.length < 20) {
-      sentences[sentences.length - 1] += " " + tail;
-    } else {
-      sentences.push(tail);
-    }
-  }
-  return sentences;
-}
-
-function measureSlideLines(items: { text: string }[], charsPerLine: number): number {
-  let total = 0;
-  for (let i = 0; i < items.length; i++) {
-    if (i > 0) total += PARA_GAP_LINES;
-    total += estimateVisualLines(items[i].text, charsPerLine);
-  }
-  return total;
-}
-
-function paginateParagraphs(
-  paragraphs: string[],
-  budget: SlideLayoutBudget = DEFAULT_SLIDE_BUDGET,
-  chapterStartIndices: number[] = []
-): BookSlide[] {
-  if (paragraphs.length === 0) {
-    return [{ index: 0, items: [] }];
-  }
-
-  // Keep short sample books / short notes split across slides so navigation stays interactive
-  const totalChars = paragraphs.reduce((sum, p) => sum + p.length, 0);
-  if (paragraphs.length <= 4 && totalChars <= 1600) {
-    return paragraphs.map((text, idx) => ({
-      index: idx,
-      items: [{ index: idx, text }],
-    }));
-  }
-
-  const chapterStarts = new Set(
-    chapterStartIndices.filter((n) => Number.isFinite(n) && n > 0 && n < paragraphs.length)
-  );
-  const { targetLines, charsPerLine } = budget;
-  const slides: BookSlide[] = [];
-  let buffer: { index: number; text: string }[] = [];
-  let usedLines = 0;
-
-  const flush = () => {
-    if (buffer.length > 0) {
-      slides.push({ index: slides.length, items: buffer });
-      buffer = [];
-      usedLines = 0;
-    }
-  };
-
-  for (let i = 0; i < paragraphs.length; i++) {
-    // Open each detected chapter on a fresh page/slide
-    if (chapterStarts.has(i) && buffer.length > 0) {
-      flush();
-    }
-
-    const text = paragraphs[i];
-    const paraLines = estimateVisualLines(text, charsPerLine);
-    const gap = buffer.length > 0 ? PARA_GAP_LINES : 0;
-
-    // Whole paragraph fits comfortably on the current slide
-    if (usedLines + gap + paraLines <= targetLines) {
-      buffer.push({ index: i, text });
-      usedLines += gap + paraLines;
-      continue;
-    }
-
-    // Current slide is nearly full (>= 94%) and next paragraph fits on its own slide
-    if (buffer.length > 0 && usedLines >= targetLines * 0.94 && paraLines <= targetLines) {
-      flush();
-      buffer.push({ index: i, text });
-      usedLines = paraLines;
-      continue;
-    }
-
-    // Either current slide still has space to fill or paragraph exceeds one screen:
-    // split cleanly at sentence boundaries so text extends comfortably down to the nav bar.
-    const sentences = splitIntoSentences(text);
-    if (sentences.length <= 1) {
-      if (buffer.length > 0) flush();
-      buffer.push({ index: i, text });
-      usedLines = paraLines;
-      if (usedLines >= targetLines) flush();
-      continue;
-    }
-
-    let chunk: string[] = [];
-    let chunkGap = buffer.length > 0 ? PARA_GAP_LINES : 0;
-
-    const commitChunk = () => {
-      if (chunk.length === 0) return;
-      const chunkText = chunk.join(" ");
-      buffer.push({ index: i, text: chunkText });
-      usedLines += chunkGap + estimateVisualLines(chunkText, charsPerLine);
-      chunk = [];
-      chunkGap = 0;
-    };
-
-    for (let s = 0; s < sentences.length; s++) {
-      const sentence = sentences[s];
-      const candidateText = chunk.length > 0 ? `${chunk.join(" ")} ${sentence}` : sentence;
-      const candidateLines = estimateVisualLines(candidateText, charsPerLine);
-
-      if (
-        usedLines + chunkGap + candidateLines <= targetLines ||
-        (buffer.length === 0 && chunk.length === 0)
-      ) {
-        chunk.push(sentence);
-      } else {
-        commitChunk();
-        flush();
-        chunkGap = 0;
-        chunk.push(sentence);
-      }
-    }
-    commitChunk();
-    if (usedLines >= targetLines) {
-      flush();
-    }
-  }
-  flush();
-
-  // Merge a tiny trailing slide onto the previous slide when room permits (never across chapters)
-  if (slides.length >= 2) {
-    const last = slides[slides.length - 1];
-    const prev = slides[slides.length - 2];
-    const lastPrev = prev.items[prev.items.length - 1];
-    const firstLast = last.items[0];
-    const startsNewChapter =
-      Boolean(firstLast) &&
-      chapterStarts.has(firstLast.index) &&
-      lastPrev?.index !== firstLast.index;
-    const lastLines = measureSlideLines(last.items, charsPerLine);
-    const prevLines = measureSlideLines(prev.items, charsPerLine);
-    if (!startsNewChapter && lastLines <= 3 && prevLines + PARA_GAP_LINES + lastLines <= targetLines + 2) {
-      if (lastPrev && firstLast && lastPrev.index === firstLast.index) {
-        lastPrev.text = `${lastPrev.text} ${firstLast.text}`;
-        prev.items.push(...last.items.slice(1));
-      } else {
-        prev.items.push(...last.items);
-      }
-      slides.pop();
-    }
-  }
-
-  return slides;
-}
-
-function findSlideIndexForParagraph(targetParaIdx: number, slideList: BookSlide[]): number {
-  if (slideList.length === 0) return 0;
-  const exact = slideList.findIndex((s) => s.items.some((it) => it.index === targetParaIdx));
-  if (exact !== -1) return exact;
-  const after = slideList.findIndex((s) => s.items.some((it) => it.index >= targetParaIdx));
-  return after !== -1 ? after : Math.max(0, slideList.length - 1);
-}
-
-function getTopVisibleParagraphIndex(articleEl: HTMLElement | null): number {
-  if (!articleEl) return 0;
-  const articleTop = articleEl.getBoundingClientRect().top + 20;
-  const paras = articleEl.querySelectorAll<HTMLElement>('[id^="para-"]');
-  for (let i = 0; i < paras.length; i++) {
-    const el = paras[i];
-    if (el.getBoundingClientRect().bottom >= articleTop) {
-      const parsed = Number.parseInt(el.id.replace("para-", ""), 10);
-      return Number.isNaN(parsed) ? 0 : parsed;
-    }
-  }
-  return 0;
-}
-
-const STICKY_BAND_THEMES: Record<
-  StickyBandColor,
-  { label: string; tabBg: string; spineBg: string; textColor: string; border: string }
-> = {
-  yellow: {
-    label: "Yellow",
-    tabBg: "#FDE68A",
-    spineBg: "#D97706",
-    textColor: "#451A03",
-    border: "#F59E0B",
-  },
-  emerald: {
-    label: "Mint",
-    tabBg: "#A7F3D0",
-    spineBg: "#059669",
-    textColor: "#064E3B",
-    border: "#10B981",
-  },
-  coral: {
-    label: "Coral",
-    tabBg: "#FECDD3",
-    spineBg: "#E11D48",
-    textColor: "#4C0519",
-    border: "#F43F5E",
-  },
-  sky: {
-    label: "Sky",
-    tabBg: "#BAE6FD",
-    spineBg: "#0284C7",
-    textColor: "#0C4A6E",
-    border: "#0EA5E9",
-  },
-};
-
-const STICKY_BAND_COLOR_ORDER: StickyBandColor[] = ["yellow", "emerald", "coral", "sky"];
+export type { BookSlide, InkType, ReaderHighlight, SlideLayoutBudget };
 
 interface ReaderWorkspaceProps {
   bookId: string;
@@ -377,116 +92,6 @@ interface ReaderWorkspaceProps {
   embedded?: boolean;
 }
 
-const INK_OPTIONS: { type: InkType; label: string; color: string }[] = [
-  { type: "idea", label: "Idea", color: "#F2C14E" },
-  { type: "quote", label: "Quote", color: "#7DB7E8" },
-  { type: "doubt", label: "Doubt", color: "#E88A8A" },
-  { type: "todo", label: "To-do", color: "#8CC59A" },
-];
-
-const PALETTE_COLORS: { hex: string; label: string; ink: InkType }[] = [
-  // Row 1: WordPad vivid highlight markers
-  { hex: "#FDE047", label: "Yellow", ink: "idea" },
-  { hex: "#4ADE80", label: "Bright Green", ink: "todo" },
-  { hex: "#22D3EE", label: "Turquoise", ink: "quote" },
-  { hex: "#F472B6", label: "Pink", ink: "doubt" },
-  { hex: "#60A5FA", label: "Sky Blue", ink: "quote" },
-  { hex: "#FB923C", label: "Orange", ink: "idea" },
-  // Row 2: Classic study desk pastel inks
-  { hex: "#F2C14E", label: "Amber Gold", ink: "idea" },
-  { hex: "#8CC59A", label: "Sage Green", ink: "todo" },
-  { hex: "#7DB7E8", label: "Soft Azure", ink: "quote" },
-  { hex: "#E88A8A", label: "Coral Rose", ink: "doubt" },
-  { hex: "#C084FC", label: "Lavender", ink: "idea" },
-  { hex: "#FDBA74", label: "Warm Peach", ink: "doubt" },
-  // Row 3: Deep Paint shades
-  { hex: "#EF4444", label: "Red", ink: "doubt" },
-  { hex: "#10B981", label: "Emerald", ink: "todo" },
-  { hex: "#2563EB", label: "Cobalt Blue", ink: "quote" },
-  { hex: "#9333EA", label: "Purple", ink: "quote" },
-  { hex: "#D97706", label: "Bronze", ink: "idea" },
-  { hex: "#94A3B8", label: "Cool Slate", ink: "doubt" },
-];
-
-function hexToRgba(hex: string, alpha: number): string {
-  const clean = hex.replace("#", "").trim();
-  const full =
-    clean.length === 3
-      ? clean
-          .split("")
-          .map((c) => c + c)
-          .join("")
-      : clean.padEnd(6, "0").slice(0, 6);
-  const num = Number.parseInt(full, 16);
-  if (Number.isNaN(num)) return `rgba(242, 193, 78, ${alpha})`;
-  const r = (num >> 16) & 255;
-  const g = (num >> 8) & 255;
-  const b = num & 255;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-interface SpeechChunk {
-  paragraphIndex: number;
-  text: string;
-}
-
-const SPEECH_RATE_STORAGE_KEY = "sankalp-reader-tts-rate-v1";
-const SPEECH_VOICE_STORAGE_KEY = "sankalp-reader-tts-voice-v1";
-const SPEECH_AUTOTURN_STORAGE_KEY = "sankalp-reader-tts-autoturn-v1";
-const FONT_SIZE_STORAGE_KEY = "sankalp-reader-font-size-v1";
-const FONT_SIZE_PRESETS = [14, 16, 18, 20, 22] as const;
-const SPEECH_SPEED_PRESETS = [0.75, 1, 1.25, 1.5, 2] as const;
-
-function splitTextIntoSentences(raw: string): string[] {
-  const clean = raw.replace(/\s+/g, " ").trim();
-  if (!clean) return [];
-  const rawSentences = clean.split(/(?<=[.!?।])\s+/u);
-  const out: string[] = [];
-
-  for (const seg of rawSentences) {
-    const trimmed = seg.trim();
-    if (!trimmed) continue;
-    if (trimmed.length <= 210) {
-      out.push(trimmed);
-      continue;
-    }
-    let remaining = trimmed;
-    while (remaining.length > 210) {
-      let cut = remaining.lastIndexOf(", ", 200);
-      if (cut < 70) cut = remaining.lastIndexOf("; ", 200);
-      if (cut < 70) cut = remaining.lastIndexOf(" ", 200);
-      if (cut < 40) cut = 200;
-      const head = remaining.slice(0, cut + 1).trim();
-      if (head) out.push(head);
-      remaining = remaining.slice(cut + 1).trim();
-    }
-    if (remaining) out.push(remaining);
-  }
-  return out;
-}
-
-function buildSpeechChunks(
-  items: { paragraphIndex: number; text: string }[]
-): SpeechChunk[] {
-  const chunks: SpeechChunk[] = [];
-  for (const item of items) {
-    const sentences = splitTextIntoSentences(item.text);
-    for (const sentence of sentences) {
-      chunks.push({ paragraphIndex: item.paragraphIndex, text: sentence });
-    }
-  }
-  return chunks;
-}
-
-function formatSpeechRate(rate: number): string {
-  return Number.isInteger(rate) ? `${rate}.0×` : `${Number(rate.toFixed(2))}×`;
-}
-
-// Offset +0.50 so displayed 1.0x speaks at 1.5x, 1.25x speaks at 1.75x, etc.
-function toActualSpeechRate(displayRate: number): number {
-  return Math.min(3, Math.max(0.5, Number((displayRate + 0.5).toFixed(2))));
-}
-
 export function ReaderWorkspace({
   bookId,
   title: initialTitle,
@@ -496,7 +101,7 @@ export function ReaderWorkspace({
   embedded = false,
 }: ReaderWorkspaceProps) {
   const [activeTool, setActiveTool] = useState<
-    "toc" | "search" | "bands" | "notes" | "speech" | "font" | null
+    "toc" | "search" | "notes" | "speech" | "font" | null
   >(null);
   const [readerFontSize, setReaderFontSize] = useState(16);
   const [highlighterOn, setHighlighterOn] = useState(false);
@@ -509,6 +114,7 @@ export function ReaderWorkspace({
   const [displayTitle, setDisplayTitle] = useState(initialTitle);
   const [displayAuthor, setDisplayAuthor] = useState(initialAuthor);
   const [bookFormat, setBookFormat] = useState<string>(bookId.startsWith("demo-") ? "sample" : "txt");
+  const [epubLanguage, setEpubLanguage] = useState<string | undefined>(undefined);
   const [activeParagraphs, setActiveParagraphs] = useState<string[]>(initialParagraphs);
   const [chapters, setChapters] = useState<ParsedChapter[]>([
     { title: "Ch 1 · Fundamentals", paragraphIndex: 0 },
@@ -532,11 +138,6 @@ export function ReaderWorkspace({
 
   const [ribbon, setRibbon] = useState<BookRibbon | null>(() => getBookRibbon(bookId));
   const ribbonRef = useRef<BookRibbon | null>(ribbon);
-  const [stickyBands, setStickyBands] = useState<StickyBand[]>(() => getBookStickyBands(bookId));
-  const [bandDraftLabel, setBandDraftLabel] = useState("");
-  const [bandDraftColor, setBandDraftColor] = useState<StickyBandColor>("yellow");
-  const [editingBandId, setEditingBandId] = useState<string | null>(null);
-  const [editingBandLabel, setEditingBandLabel] = useState("");
   const [scrollParaIndex, setScrollParaIndex] = useState(0);
   const anchorParaRef = useRef(0);
   const activeParagraphsRef = useRef<string[]>(initialParagraphs);
@@ -550,11 +151,8 @@ export function ReaderWorkspace({
   const creditedPdfPagesRef = useRef<Set<number>>(new Set());
   const furthestScrollParaRef = useRef<number>(0);
   const { prefs: workspacePrefs } = useWorkspacePrefs();
-  const allowHighlights = workspacePrefs.features.highlightsNotes;
-  const allowFlashcards = workspacePrefs.features.flashcardsRevision;
-  const allowStickyBands = workspacePrefs.features.stickyBands;
-  const effectiveHighlighterOn = allowHighlights && highlighterOn;
-  const hasBandsStrip = allowStickyBands && stickyBands.length > 0;
+  const allowMarginNotes = workspacePrefs.features.highlightsNotes;
+  const effectiveHighlighterOn = highlighterOn;
 
   const flushActiveSeconds = useCallback((): number => {
     if (typeof window === "undefined" || typeof document === "undefined") return 0;
@@ -661,8 +259,7 @@ export function ReaderWorkspace({
       const lineH = isSmall ? 25.2 : 27.2;
       const nextCharsPerLine = Math.max(38, Math.round(availWidth / charW));
       const baseChrome = isSmall ? 138 : 146;
-      const reservedChrome = baseChrome + (hasBandsStrip ? 34 : 0);
-      const nextTargetLines = Math.max(10, Math.floor((boxH - reservedChrome) / lineH));
+      const nextTargetLines = Math.max(10, Math.floor((boxH - baseChrome) / lineH));
 
       const prevBudget = slideBudgetRef.current;
       if (
@@ -692,23 +289,18 @@ export function ReaderWorkspace({
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [embedded, hasBandsStrip]);
+  }, [embedded]);
   const [pdfTotalPages, setPdfTotalPages] = useState(1);
   const [currentPage, setCurrentPage] = useState(1);
   const [pdfJumpTarget, setPdfJumpTarget] = useState<{ page: number; seq: number } | null>(null);
   const [pendingDeleteHighlight, setPendingDeleteHighlight] = useState<ReaderHighlight | null>(null);
+  const [eraserOn, setEraserOn] = useState(false);
 
   // Highlights & margin notes
   const [highlights, setHighlights] = useState<ReaderHighlight[]>(() =>
     getBookHighlights(bookId, initialHighlights)
   );
   const [hlSeq, setHlSeq] = useState(1);
-  const [selectionState, setSelectionState] = useState<{
-    paragraphIndex: number;
-    text: string;
-  } | null>(null);
-  const [noteDraft, setNoteDraft] = useState("");
-  const [editingNoteFor, setEditingNoteFor] = useState<number | null>(null);
 
   // Search & TTS
   const [searchQuery, setSearchQuery] = useState("");
@@ -727,6 +319,18 @@ export function ReaderWorkspace({
   const speechAutoTurnRef = useRef(true);
   const speechVoiceURIRef = useRef("");
   const speechVoicesRef = useRef<SpeechSynthesisVoice[]>([]);
+  const bookLanguage = useMemo(
+    () => detectBookLanguage(activeParagraphs, epubLanguage),
+    [activeParagraphs, epubLanguage]
+  );
+  const bookLanguageRef = useRef(bookLanguage);
+  useEffect(() => {
+    bookLanguageRef.current = bookLanguage;
+  }, [bookLanguage]);
+  const sortedSpeechVoices = useMemo(
+    () => sortVoicesForLanguage(speechVoices, bookLanguage),
+    [speechVoices, bookLanguage]
+  );
   const speechChunksRef = useRef<SpeechChunk[]>([]);
   const speechChunkIndexRef = useRef(0);
   const speechSlideIndexRef = useRef(0);
@@ -758,7 +362,6 @@ export function ReaderWorkspace({
         setBookFormat(localContent.format);
         setChapters(localContent.chapters);
         setHighlights(localContent.highlights);
-        setStickyBands(localContent.stickyBands ?? getBookStickyBands(bookId));
         setRibbon(savedRibbon ?? null);
         ribbonRef.current = savedRibbon ?? null;
         setReadingLayout(targetLayout);
@@ -821,20 +424,61 @@ export function ReaderWorkspace({
       }
 
       try {
-        const [{ downloadUrl }, state] = await Promise.all([
+        const [{ downloadUrl }, highlightsRes] = await Promise.all([
           apiFetch<{ downloadUrl: string }>(`/api/books/${bookId}/download-url`),
           apiFetch<{
-            progress?: { currentPage: number; totalPages: number } | null;
-          }>(`/api/reader/${bookId}/state`),
+            highlights?: Array<{
+              id: string;
+              inkType: string;
+              pageNumber: number;
+              selectedText: string;
+              anchorJson?: string | null;
+            }>;
+          }>(`/api/reader/${bookId}/highlights`).catch(() => ({ highlights: [] })),
         ]);
         if (!active) return;
+
+        const mappedHighlights: ReaderHighlight[] = (highlightsRes.highlights ?? []).map((row) => {
+          let parsedAnchor: {
+            paragraphIndex?: number;
+            colorHex?: string;
+            note?: string;
+            isFlashcard?: boolean;
+          } = {};
+          if (row.anchorJson) {
+            try {
+              parsedAnchor = JSON.parse(row.anchorJson);
+            } catch {
+              // Ignore malformed anchor JSON
+            }
+          }
+          const ink: InkType =
+            row.inkType === "quote" || row.inkType === "doubt" || row.inkType === "todo"
+              ? row.inkType
+              : "idea";
+          return {
+            id: row.id,
+            paragraphIndex:
+              typeof parsedAnchor.paragraphIndex === "number"
+                ? parsedAnchor.paragraphIndex
+                : row.pageNumber,
+            text: row.selectedText,
+            ink,
+            colorHex:
+              parsedAnchor.colorHex ??
+              INK_OPTIONS.find((o) => o.type === ink)?.color ??
+              "#FDE047",
+            note: parsedAnchor.note,
+            isFlashcard: parsedAnchor.isFlashcard,
+          };
+        });
+        setHighlights(mappedHighlights);
+        saveBookHighlights(bookId, mappedHighlights);
 
         const storedFormat =
           getLibrarySnapshot().books.find((b) => b.id === bookId)?.format ?? "pdf";
         setBookFormat(storedFormat);
 
-        const localBands = getBookStickyBands(bookId);
-        setStickyBands(localBands);
         const localRib = getBookRibbon(bookId);
 
         if (storedFormat === "epub" || storedFormat === "txt") {
@@ -853,6 +497,8 @@ export function ReaderWorkspace({
             setActiveParagraphs(parsed.paragraphs);
             setChapters(parsed.chapters);
             if (parsed.author) setDisplayAuthor(parsed.author);
+            if (parsed.language) setEpubLanguage(parsed.language);
+            if (parsed.coverDataUrl) updateBookCover(bookId, parsed.coverDataUrl);
           } else {
             const parsed = parseTxtIntoParagraphs(await blob.text());
             if (!active) return;
@@ -883,7 +529,7 @@ export function ReaderWorkspace({
         } else {
           setPdfUrl(downloadUrl);
           setPdfMode("canvas");
-          const page = Math.max(1, state.progress?.currentPage ?? localRib?.pageNumber ?? 1);
+          const page = Math.max(1, localRib?.pageNumber ?? 1);
           setCurrentPage(page);
           if (page > 1) {
             setPdfJumpTarget((prev) => ({ page, seq: (prev?.seq ?? 0) + 1 }));
@@ -892,22 +538,6 @@ export function ReaderWorkspace({
             setRibbon(localRib);
             ribbonRef.current = localRib;
             if (localRib.readingLayout) setReadingLayout(localRib.readingLayout);
-          } else if (state.progress) {
-            const pct = Math.round(
-              (page / Math.max(1, state.progress.totalPages || 1)) * 100
-            );
-            const nextRib: BookRibbon = {
-              mode: "auto",
-              paragraphIndex: 0,
-              pageNumber: page,
-              progressPercent: pct,
-              readingLayout: "slides",
-              pdfMode: "canvas",
-              label: `Page ${page}`,
-              updatedAt: new Date().toISOString(),
-            };
-            setRibbon(nextRib);
-            ribbonRef.current = nextRib;
           }
         }
       } catch {
@@ -969,12 +599,6 @@ export function ReaderWorkspace({
         setRibbon(updated);
         saveBookRibbon(bookId, updated);
       }
-      if (!bookId.startsWith("demo-") && !bookId.startsWith("local-")) {
-        apiFetch(`/api/reader/${bookId}/progress`, {
-          method: "PUT",
-          body: JSON.stringify({ currentPage: page, totalPages }),
-        }).catch(() => {});
-      }
     },
     [bookId, readingLayout, flushActiveSeconds, consumePageDwellSeconds]
   );
@@ -984,33 +608,21 @@ export function ReaderWorkspace({
     let mounted = true;
     const timer = window.setTimeout(() => {
       if (!mounted) return;
-      try {
-        const savedRate = Number.parseFloat(
-          window.localStorage.getItem(SPEECH_RATE_STORAGE_KEY) ?? ""
-        );
-        if (!Number.isNaN(savedRate) && savedRate >= 0.5 && savedRate <= 2) {
-          setSpeechRate(savedRate);
-          speechRateRef.current = savedRate;
-        }
-        const savedVoice = window.localStorage.getItem(SPEECH_VOICE_STORAGE_KEY) ?? "";
-        if (savedVoice) {
-          setSpeechVoiceURI(savedVoice);
-          speechVoiceURIRef.current = savedVoice;
-        }
-        const savedAuto = window.localStorage.getItem(SPEECH_AUTOTURN_STORAGE_KEY);
-        if (savedAuto === "0") {
-          setSpeechAutoTurn(false);
-          speechAutoTurnRef.current = false;
-        }
-        const savedFont = Number.parseInt(
-          window.localStorage.getItem(FONT_SIZE_STORAGE_KEY) ?? "",
-          10
-        );
-        if (!Number.isNaN(savedFont) && savedFont >= 12 && savedFont <= 26) {
-          setReaderFontSize(savedFont);
-        }
-      } catch {
-        // Ignore storage read restrictions
+      const savedPrefs = getReaderDisplayPrefs();
+      if (typeof savedPrefs.speechRate === "number" && savedPrefs.speechRate >= 0.5 && savedPrefs.speechRate <= 2) {
+        setSpeechRate(savedPrefs.speechRate);
+        speechRateRef.current = savedPrefs.speechRate;
+      }
+      if (savedPrefs.speechVoiceURI) {
+        setSpeechVoiceURI(savedPrefs.speechVoiceURI);
+        speechVoiceURIRef.current = savedPrefs.speechVoiceURI;
+      }
+      if (savedPrefs.speechAutoTurn === false) {
+        setSpeechAutoTurn(false);
+        speechAutoTurnRef.current = false;
+      }
+      if (typeof savedPrefs.readerFontSize === "number" && savedPrefs.readerFontSize >= 12 && savedPrefs.readerFontSize <= 26) {
+        setReaderFontSize(savedPrefs.readerFontSize);
       }
       if ("speechSynthesis" in window) {
         const list = window.speechSynthesis.getVoices();
@@ -1064,16 +676,10 @@ export function ReaderWorkspace({
   function updateReaderFontSize(nextSize: number) {
     const clamped = Math.min(26, Math.max(12, Math.round(nextSize)));
     setReaderFontSize(clamped);
-    if (typeof window !== "undefined") {
-      try {
-        window.localStorage.setItem(FONT_SIZE_STORAGE_KEY, String(clamped));
-      } catch {
-        // Ignore storage errors
-      }
-    }
+    setReaderDisplayPrefs({ readerFontSize: clamped });
   }
 
-  function toggleTool(tool: "toc" | "search" | "bands" | "notes" | "speech" | "font") {
+  function toggleTool(tool: "toc" | "search" | "notes" | "speech" | "font") {
     setColorPickerOpen(false);
     setRibbonMenuOpen(false);
     if (activeTool === tool) {
@@ -1105,30 +711,6 @@ export function ReaderWorkspace({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeTool, colorPickerOpen, ribbonMenuOpen, closeToolPanel]);
 
-  const [vocabDef, setVocabDef] = useState<{ word: string; meaning: string } | null>(null);
-
-  async function handleDefineSelection() {
-    if (!selectionState) return;
-    const word = selectionState.text.split(/\s+/)[0].replace(/[^a-zA-Z-]/g, "");
-    if (!word) return;
-    try {
-      const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`);
-      if (!res.ok) throw new Error("Not found");
-      const data = await res.json();
-      const meaning =
-        data?.[0]?.meanings?.[0]?.definitions?.[0]?.definition ??
-        "Definition saved to your vocabulary list.";
-      setVocabDef({ word, meaning });
-    } catch {
-      setVocabDef({
-        word,
-        meaning: allowFlashcards
-          ? "Saved to your vocabulary list for flashcard review."
-          : "Saved to your reading vocabulary list.",
-      });
-    }
-  }
-
   function saveHighlightItem(
     paragraphIndex: number,
     text: string,
@@ -1139,13 +721,15 @@ export function ReaderWorkspace({
   ) {
     const resolvedHex =
       colorHex ?? INK_OPTIONS.find((o) => o.type === ink)?.color ?? selectedColorHex;
+    const tempId = `hl-${bookId}-${hlSeq}-${highlights.length + 1}`;
+    const trimmedNote = noteText?.trim() || undefined;
     const newItem: ReaderHighlight = {
-      id: `hl-${bookId}-${hlSeq}-${highlights.length + 1}`,
+      id: tempId,
       paragraphIndex,
       text,
       ink,
       colorHex: resolvedHex,
-      note: noteText?.trim() || undefined,
+      note: trimmedNote,
       isFlashcard: asFlashcard,
     };
     const nextHighlights = [...highlights, newItem];
@@ -1153,6 +737,37 @@ export function ReaderWorkspace({
     saveBookHighlights(bookId, nextHighlights);
     setHlSeq((s) => s + 1);
     recordReadingActivity({ highlightsDelta: 1 });
+
+    if (!bookId.startsWith("demo-") && !bookId.startsWith("local-")) {
+      apiFetch<{ highlight?: { id: string } }>(`/api/reader/${bookId}/highlights`, {
+        method: "POST",
+        body: JSON.stringify({
+          inkType: ink,
+          pageNumber: paragraphIndex,
+          selectedText: text,
+          anchorJson: JSON.stringify({
+            paragraphIndex,
+            colorHex: resolvedHex,
+            note: trimmedNote,
+            isFlashcard: asFlashcard,
+          }),
+        }),
+      })
+        .then((res) => {
+          const savedId = res?.highlight?.id;
+          if (!savedId) return;
+          setHighlights((prev) => {
+            const updated = prev.map((h) =>
+              h.id === tempId ? { ...h, id: savedId } : h
+            );
+            saveBookHighlights(bookId, updated);
+            return updated;
+          });
+        })
+        .catch(() => {
+          showBriefToast("Could not save highlight to cloud");
+        });
+    }
   }
 
   function removeHighlight(id: string) {
@@ -1160,6 +775,14 @@ export function ReaderWorkspace({
     setHighlights(nextHighlights);
     saveBookHighlights(bookId, nextHighlights);
     showBriefToast("Highlight removed");
+
+    if (!bookId.startsWith("demo-") && !bookId.startsWith("local-") && !id.startsWith("hl-")) {
+      apiFetch(`/api/reader/${bookId}/highlights/${id}`, {
+        method: "DELETE",
+      }).catch(() => {
+        showBriefToast("Could not delete highlight from cloud");
+      });
+    }
   }
 
   function handlePickColor(hex: string, ink: InkType, label: string, closeAfter: boolean) {
@@ -1167,6 +790,7 @@ export function ReaderWorkspace({
     setSelectedColorLabel(label);
     setSelectedInk(ink);
     setHighlighterOn(true);
+    setEraserOn(false);
     if (closeAfter) {
       setColorPickerOpen(false);
     }
@@ -1176,7 +800,7 @@ export function ReaderWorkspace({
   function handleHighlighterClick() {
     const next = !highlighterOn;
     setHighlighterOn(next);
-    setSelectionState(null);
+    if (next) setEraserOn(false);
     if (!next) {
       setColorPickerOpen(false);
       showBriefToast("Highlighter turned off");
@@ -1185,39 +809,24 @@ export function ReaderWorkspace({
     showBriefToast(`Highlighter ON (${selectedColorLabel})`);
   }
 
+  function handleEraserClick() {
+    const next = !eraserOn;
+    setEraserOn(next);
+    if (next) {
+      setHighlighterOn(false);
+      setColorPickerOpen(false);
+    }
+    showBriefToast(next ? "Eraser ON — click any highlight to remove" : "Eraser turned off");
+  }
+
   function handleTextSelection(paragraphIndex: number) {
+    if (eraserOn || !effectiveHighlighterOn) return;
     const sel = window.getSelection()?.toString().trim();
     if (!sel || sel.length < 2) return;
 
-    if (effectiveHighlighterOn) {
-      saveHighlightItem(paragraphIndex, sel, selectedInk, false, undefined, selectedColorHex);
-      window.getSelection()?.removeAllRanges();
-      setSelectionState(null);
-      showBriefToast(`Highlighted in ${selectedColorLabel}`);
-      return;
-    }
-
-    if (sel.length >= 4) {
-      setSelectionState({ paragraphIndex, text: sel });
-    }
-  }
-
-  function addHighlight(ink: InkType, asFlashcard = false) {
-    if (!selectionState) return;
-    const inkHex = INK_OPTIONS.find((o) => o.type === ink)?.color ?? selectedColorHex;
-    saveHighlightItem(
-      selectionState.paragraphIndex,
-      selectionState.text,
-      ink,
-      asFlashcard,
-      noteDraft,
-      inkHex
-    );
-    setSelectionState(null);
-    setNoteDraft("");
-    setEditingNoteFor(null);
+    saveHighlightItem(paragraphIndex, sel, selectedInk, false, undefined, selectedColorHex);
     window.getSelection()?.removeAllRanges();
-    showBriefToast(asFlashcard ? "Saved highlight & created flashcard" : "Highlight saved");
+    showBriefToast(`Highlighted in ${selectedColorLabel}`);
   }
 
   const chapterStartIndices = useMemo(
@@ -1358,7 +967,6 @@ export function ReaderWorkspace({
         dir: clamped >= safeSlideIndex ? "next" : "prev",
         moved: true,
       });
-      setSelectionState(null);
       if (autoTurnSpeechRef.current) {
         autoTurnSpeechRef.current = false;
       } else if (clamped !== safeSlideIndex) {
@@ -1572,62 +1180,6 @@ export function ReaderWorkspace({
     showBriefToast("Red ribbon removed");
   }
 
-  function handleAddStickyBand() {
-    const spot = getCurrentSpotSnapshot();
-    const label = bandDraftLabel.trim() || spot.label;
-    const nextBand: StickyBand = {
-      id: `band-${bookId}-${Date.now()}-${stickyBands.length}`,
-      color: bandDraftColor,
-      label,
-      paragraphIndex: spot.paragraphIndex,
-      pageNumber: spot.pageNumber,
-      createdAt: new Date().toISOString(),
-    };
-    const next = [...stickyBands, nextBand];
-    setStickyBands(next);
-    saveBookStickyBands(bookId, next);
-    setBandDraftLabel("");
-    recordReadingActivity({ bandsDelta: 1 });
-    showBriefToast(`Stuck "${nextBand.label}" band`);
-  }
-
-  function handleUpdateStickyBand(
-    bandId: string,
-    patch: Partial<Pick<StickyBand, "label" | "color">>
-  ) {
-    const next = stickyBands.map((b) =>
-      b.id === bandId
-        ? {
-            ...b,
-            label: patch.label !== undefined ? patch.label.trim() || b.label : b.label,
-            color: patch.color ?? b.color,
-          }
-        : b
-    );
-    setStickyBands(next);
-    saveBookStickyBands(bookId, next);
-    setEditingBandId(null);
-    setEditingBandLabel("");
-  }
-
-  function handleRemoveStickyBand(bandId: string) {
-    const next = stickyBands.filter((b) => b.id !== bandId);
-    setStickyBands(next);
-    saveBookStickyBands(bookId, next);
-    if (editingBandId === bandId) setEditingBandId(null);
-    showBriefToast("Sticky band peeled off");
-  }
-
-  function isBandOnCurrentPage(band: StickyBand): boolean {
-    if (pdfUrl && pdfMode === "canvas") {
-      return band.pageNumber !== undefined && band.pageNumber === currentPage;
-    }
-    if (isTextSlidesActive) {
-      return findSlideIndexForParagraph(band.paragraphIndex, slides) === safeSlideIndex;
-    }
-    return Math.abs(scrollParaIndex - band.paragraphIndex) <= 1;
-  }
-
   const isOnRibbonSpot = useMemo(() => {
     if (!ribbon) return true;
     if (pdfUrl && pdfMode === "canvas") {
@@ -1735,7 +1287,21 @@ export function ReaderWorkspace({
         const chosen = speechVoicesRef.current.find(
           (v) => v.voiceURI === speechVoiceURIRef.current
         );
-        if (chosen) utterance.voice = chosen;
+        if (chosen) {
+          utterance.voice = chosen;
+          utterance.lang = chosen.lang;
+        }
+      } else {
+        const matched = pickDefaultVoiceForLanguage(
+          speechVoicesRef.current,
+          bookLanguageRef.current
+        );
+        if (matched) {
+          utterance.voice = matched;
+          utterance.lang = matched.lang;
+        } else {
+          utterance.lang = bookLanguageRef.current;
+        }
       }
 
       utterance.onstart = () => {
@@ -1866,26 +1432,14 @@ export function ReaderWorkspace({
     const clamped = Math.min(2, Math.max(0.5, Math.round(nextRate * 20) / 20));
     setSpeechRate(clamped);
     speechRateRef.current = clamped;
-    try {
-      window.localStorage.setItem(SPEECH_RATE_STORAGE_KEY, String(clamped));
-    } catch {
-      // Ignore storage error
-    }
+    setReaderDisplayPrefs({ speechRate: clamped });
     resyncSpeechAfterAdjustment();
   }
 
   function updateSpeechVoice(nextVoiceURI: string) {
     setSpeechVoiceURI(nextVoiceURI);
     speechVoiceURIRef.current = nextVoiceURI;
-    try {
-      if (nextVoiceURI) {
-        window.localStorage.setItem(SPEECH_VOICE_STORAGE_KEY, nextVoiceURI);
-      } else {
-        window.localStorage.removeItem(SPEECH_VOICE_STORAGE_KEY);
-      }
-    } catch {
-      // Ignore storage error
-    }
+    setReaderDisplayPrefs({ speechVoiceURI: nextVoiceURI || undefined });
     resyncSpeechAfterAdjustment();
   }
 
@@ -1893,11 +1447,7 @@ export function ReaderWorkspace({
     const next = !speechAutoTurn;
     setSpeechAutoTurn(next);
     speechAutoTurnRef.current = next;
-    try {
-      window.localStorage.setItem(SPEECH_AUTOTURN_STORAGE_KEY, next ? "1" : "0");
-    } catch {
-      // Ignore storage error
-    }
+    setReaderDisplayPrefs({ speechAutoTurn: next });
   }
 
   function handleSpeechDockClick() {
@@ -1912,9 +1462,6 @@ export function ReaderWorkspace({
       setActiveMatchIndex(0);
     }
     setActiveTool("speech");
-    if (speechStatusRef.current === "idle" && !(pdfUrl && pdfMode === "canvas")) {
-      startSpeech();
-    }
   }
 
   const searchOccurrences = useMemo(
@@ -2154,7 +1701,7 @@ export function ReaderWorkspace({
         ? activeOccurrence.charOffset
         : undefined;
 
-    const pHighlights = allowHighlights ? highlights.filter((h) => h.paragraphIndex === idx) : [];
+    const pHighlights = highlights.filter((h) => h.paragraphIndex === idx);
     if (pHighlights.length === 0) {
       return renderTextWithSearch(text, trimmedSearch, `p${idx}`, 0, activeCharOffset, activeSpeechText);
     }
@@ -2177,7 +1724,15 @@ export function ReaderWorkspace({
       const first = pHighlights[0];
       return (
         <mark
-          className={`ink-mark ${first.colorHex ? "" : `ink-${first.ink}`} text-inherit`}
+          onClick={(e) => {
+            if (!eraserOn) return;
+            e.stopPropagation();
+            removeHighlight(first.id);
+          }}
+          title={eraserOn ? "Click to erase highlight" : undefined}
+          className={`ink-mark ${first.colorHex ? "" : `ink-${first.ink}`} text-inherit ${
+            eraserOn ? "cursor-pointer ring-1 ring-[#EF4444]/60 hover:opacity-70" : ""
+          }`}
           style={getMarkStyle(first)}
         >
           {renderTextWithSearch(text, trimmedSearch, `p${idx}-m0`, 0, activeCharOffset)}
@@ -2205,7 +1760,15 @@ export function ReaderWorkspace({
       parts.push(
         <mark
           key={r.hl.id}
-          className={`ink-mark ${r.hl.colorHex ? "" : `ink-${r.hl.ink}`} text-inherit`}
+          onClick={(e) => {
+            if (!eraserOn) return;
+            e.stopPropagation();
+            removeHighlight(r.hl.id);
+          }}
+          title={eraserOn ? "Click to erase highlight" : undefined}
+          className={`ink-mark ${r.hl.colorHex ? "" : `ink-${r.hl.ink}`} text-inherit ${
+            eraserOn ? "cursor-pointer ring-1 ring-[#EF4444]/60 hover:opacity-70" : ""
+          }`}
           style={getMarkStyle(r.hl)}
         >
           {renderTextWithSearch(
@@ -2493,59 +2056,6 @@ export function ReaderWorkspace({
               </div>
             </div>
 
-            {/* Peeking Writable Sticky Bands Strip (Works cleanly across all screens) */}
-            {allowStickyBands && stickyBands.length > 0 && (
-              <div
-                aria-label="Pinned sticky bands"
-                className="mt-2 flex shrink-0 items-center gap-1.5 overflow-x-auto pb-1"
-              >
-                {stickyBands.map((band) => {
-                  const theme = STICKY_BAND_THEMES[band.color];
-                  const activeHere = isBandOnCurrentPage(band);
-                  return (
-                    <button
-                      key={band.id}
-                      type="button"
-                      onClick={() =>
-                        jumpToSpot(
-                          band.paragraphIndex,
-                          band.pageNumber,
-                          `Opened "${band.label}" band`
-                        )
-                      }
-                      title={`${band.label}${band.pageNumber ? ` · Page ${band.pageNumber}` : ""}`}
-                      style={{
-                        backgroundColor: theme.tabBg,
-                        color: theme.textColor,
-                        borderColor: theme.border,
-                      }}
-                      className={`inline-flex max-w-[10.5rem] shrink-0 items-center overflow-hidden rounded-[6px] border text-[11px] font-semibold transition-transform hover:-translate-y-0.5 ${
-                        activeHere
-                          ? "ring-2 ring-[var(--text)]/50 shadow-sm"
-                          : "opacity-85 hover:opacity-100"
-                      }`}
-                    >
-                      <span
-                        className="h-6 w-1.5 shrink-0"
-                        style={{ backgroundColor: theme.spineBg }}
-                        aria-hidden="true"
-                      />
-                      <span className="truncate px-2 py-0.5 leading-tight">{band.label}</span>
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  onClick={() => toggleTool("bands")}
-                  aria-label="Write and stick another band"
-                  title="Write & stick another band"
-                  className="inline-flex h-6 shrink-0 items-center gap-1 rounded-[6px] border border-dashed border-[var(--border)] bg-[var(--surface-2)] px-2 text-[10px] font-medium text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
-                >
-                  + Stick
-                </button>
-              </div>
-            )}
-
             {loadingBook ? (
               <div className="mt-8 space-y-3 rounded-[12px] border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--muted)]">
                 Opening book from your private vault...
@@ -2606,19 +2116,37 @@ export function ReaderWorkspace({
                     : activeParagraphs.map((text, idx) => ({ index: idx, text }))
                   ).map(({ index: idx, text: para }, itemIdx, arr) => {
                     const isFirstChunk = itemIdx === 0 || arr[itemIdx - 1].index !== idx;
+                    const parsedImage = parseReaderImageParagraph(para);
                     return (
                       <div
                         key={`${idx}-${itemIdx}`}
                         id={isFirstChunk ? `para-${idx}` : undefined}
                         className="relative scroll-mt-6"
                       >
-                        <p
-                          onMouseUp={() => handleTextSelection(idx)}
-                          onTouchEnd={() => handleTextSelection(idx)}
-                          className={effectiveHighlighterOn ? "cursor-text" : undefined}
-                        >
-                          {renderParagraphWithHighlights(para, idx, itemIdx)}
-                        </p>
+                        {parsedImage ? (
+                          <figure className="my-3 flex flex-col items-center">
+                            <img
+                              src={parsedImage.url}
+                              alt={parsedImage.alt || "Book illustration"}
+                              className="max-h-[58dvh] w-auto max-w-full rounded-[10px] border border-[var(--border)] object-contain shadow-sm"
+                              loading="lazy"
+                            />
+                            {parsedImage.alt && (
+                              <figcaption className="mt-1.5 text-center text-xs italic text-[var(--muted)]">
+                                {parsedImage.alt}
+                              </figcaption>
+                            )}
+                          </figure>
+                        ) : (
+                          <p
+                            dir="auto"
+                            onMouseUp={() => handleTextSelection(idx)}
+                            onTouchEnd={() => handleTextSelection(idx)}
+                            className={effectiveHighlighterOn ? "cursor-text" : undefined}
+                          >
+                            {renderParagraphWithHighlights(para, idx, itemIdx)}
+                          </p>
+                        )}
                       </div>
                     );
                   })}
@@ -2636,13 +2164,13 @@ export function ReaderWorkspace({
                         disabled={safeSlideIndex <= 0}
                         onClick={() => goToSlide(safeSlideIndex - 1)}
                         aria-label="Previous slide"
-                        className="inline-flex min-h-[34px] sm:min-h-[38px] items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-2.5 sm:px-4 font-semibold text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
+                        className="inline-flex [@media(pointer:coarse)]:hidden min-h-[34px] sm:min-h-[38px] items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-2.5 sm:px-4 font-semibold text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
                       >
                         <ChevronLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                         <span>Back</span>
                       </button>
 
-                      <span className="px-1.5 sm:px-2.5 font-mono text-[11px] sm:text-xs font-medium text-[var(--muted)] tabular-nums">
+                      <span className="px-2 sm:px-2.5 font-mono text-[11px] sm:text-xs font-medium text-[var(--muted)] tabular-nums">
                         {safeSlideIndex + 1} / {totalSlides}
                       </span>
 
@@ -2651,7 +2179,7 @@ export function ReaderWorkspace({
                         disabled={safeSlideIndex >= totalSlides - 1}
                         onClick={() => goToSlide(safeSlideIndex + 1)}
                         aria-label="Next slide"
-                        className="inline-flex min-h-[34px] sm:min-h-[38px] items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 sm:px-4 font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40"
+                        className="inline-flex [@media(pointer:coarse)]:hidden min-h-[34px] sm:min-h-[38px] items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 sm:px-4 font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40"
                       >
                         <span>Next</span>
                         <ChevronRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
@@ -2665,146 +2193,6 @@ export function ReaderWorkspace({
           </div>
         </article>
       </div>
-
-      {/* Floating Ink Highlight Toolbar */}
-      {selectionState && (
-        <>
-          <div
-            className="fixed inset-0 z-40"
-            onClick={() => {
-              setSelectionState(null);
-              setEditingNoteFor(null);
-            }}
-            aria-hidden="true"
-          />
-          <div
-            role="dialog"
-            aria-label="Highlight selection"
-          className={`fixed left-1/2 z-50 w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-2.5 sm:p-3 shadow-[var(--shadow-lift)] ${
-            isTextSlidesActive && totalSlides > 1 ? "bottom-32 sm:bottom-20" : "bottom-[4.75rem] sm:bottom-5"
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {allowHighlights && !pdfUrl && (
-              <div className="flex items-center gap-1.5">
-                {INK_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.type}
-                    type="button"
-                    onClick={() => addHighlight(opt.type, false)}
-                    title={`Highlight as ${opt.label}`}
-                    aria-label={`Highlight as ${opt.label}`}
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px] hover:bg-[var(--bg)]"
-                  >
-                    <span
-                      className="h-5 w-5 rounded-full border border-black/15"
-                      style={{ backgroundColor: opt.color }}
-                    />
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={handleDefineSelection}
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-[10px] px-2.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--bg)]"
-              >
-                <BookOpen className="h-4 w-4" strokeWidth={1.75} />
-                <span>Define</span>
-              </button>
-
-              {allowHighlights && !pdfUrl && (
-                <button
-                  type="button"
-                  onClick={() => setEditingNoteFor(selectionState.paragraphIndex)}
-                  className="inline-flex min-h-[44px] items-center gap-1 rounded-[10px] px-2.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--bg)]"
-                >
-                  <MessageSquarePlus className="h-4 w-4" strokeWidth={1.75} />
-                  <span>Note</span>
-                </button>
-              )}
-
-              {allowFlashcards && (
-                <button
-                  type="button"
-                  onClick={() => addHighlight("idea", true)}
-                  className="inline-flex min-h-[44px] items-center gap-1 rounded-[10px] bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)]"
-                >
-                  <Layers className="h-4 w-4" strokeWidth={1.75} />
-                  <span>Make flashcard</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectionState(null);
-                  setEditingNoteFor(null);
-                }}
-                aria-label="Close highlight toolbar"
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px] text-[var(--muted)]"
-              >
-                <X className="h-4 w-4" strokeWidth={1.75} />
-              </button>
-            </div>
-          </div>
-
-          {!allowHighlights && !workspacePrefs.studyHintDismissed && (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-[11px]">
-              <span className="text-[var(--muted)]">
-                {STUDY_MODE_COMING_SOON
-                  ? "Highlights, margin notes & flashcards · Coming soon in Study Desk"
-                  : "Want to save notes too?"}
-              </span>
-              <div className="flex items-center gap-2">
-                {!STUDY_MODE_COMING_SOON && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setWorkspaceMode("student");
-                      showBriefToast("Study tools enabled — highlights, notes & flashcards ready");
-                    }}
-                    className="font-semibold text-[var(--accent)] hover:underline"
-                  >
-                    Turn on study tools
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => dismissStudyHint()}
-                  aria-label="Dismiss study hint"
-                  className="rounded px-1 text-[var(--muted)] hover:text-[var(--text)]"
-                >
-                  Dismiss
-                </button>
-              </div>
-            </div>
-          )}
-
-          {allowHighlights && editingNoteFor !== null && (
-            <div className="mt-2.5 flex gap-2 border-t border-[var(--border)] pt-2.5">
-              <input
-                type="text"
-                autoFocus
-                value={noteDraft}
-                onChange={(e) => setNoteDraft(e.target.value)}
-                placeholder="Write a margin note..."
-                className="flex-1 rounded-[10px] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--text)] focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => addHighlight("idea", false)}
-                className="min-h-[44px] rounded-[10px] bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)]"
-              >
-                Save
-              </button>
-            </div>
-          )}
-        </div>
-        </>
-      )}
 
       {/* Responsive Reader Tool Dock: anchored footer bar on mobile, fixed right vertical panel on sm+ */}
       <nav
@@ -2823,34 +2211,6 @@ export function ReaderWorkspace({
             </Link>
             <span className="mx-0.5 h-6 w-px shrink-0 bg-[var(--border)] sm:mx-0 sm:my-0.5 sm:h-px sm:w-6" aria-hidden="true" />
           </>
-        )}
-
-        {allowStickyBands && (
-          <button
-            type="button"
-            onClick={() => toggleTool("bands")}
-            aria-expanded={activeTool === "bands"}
-            aria-label={`Sticky bands (${stickyBands.length})`}
-            title={`Sticky bands (${stickyBands.length}) · Write & stick page flags`}
-            className={`relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] transition-colors ${
-              activeTool === "bands"
-                ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                : "text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
-            }`}
-          >
-            <Tag className="h-[18px] w-[18px]" strokeWidth={1.75} />
-            {stickyBands.length > 0 && (
-              <span
-                className={`absolute -top-0.5 -right-0.5 inline-flex min-w-[1.1rem] items-center justify-center rounded-full px-1 py-0.5 font-mono text-[9px] font-semibold leading-none ${
-                  activeTool === "bands"
-                    ? "bg-[var(--surface)] text-[var(--text)] border border-[var(--border)]"
-                    : "bg-[var(--accent)] text-[var(--accent-fg)]"
-                }`}
-              >
-                {stickyBands.length}
-              </span>
-            )}
-          </button>
         )}
 
         <button
@@ -2880,11 +2240,10 @@ export function ReaderWorkspace({
           )}
         </button>
 
-        {allowHighlights && (
-          <div className="flex shrink-0 flex-row sm:flex-col items-center gap-1 rounded-[12px] border border-[var(--border)]/70 bg-[var(--surface-2)]/70 p-1">
-            <button
-              type="button"
-              onClick={handleHighlighterClick}
+        <div className="flex shrink-0 flex-row sm:flex-col items-center gap-1 rounded-[12px] border border-[var(--border)]/70 bg-[var(--surface-2)]/70 p-1">
+          <button
+            type="button"
+            onClick={handleHighlighterClick}
               aria-pressed={highlighterOn}
               aria-label={
                 highlighterOn
@@ -2924,8 +2283,26 @@ export function ReaderWorkspace({
                 aria-hidden="true"
               />
             </button>
+
+            <button
+              type="button"
+              onClick={handleEraserClick}
+              aria-pressed={eraserOn}
+              aria-label={eraserOn ? "Turn off highlight eraser" : "Turn on highlight eraser"}
+              title={
+                eraserOn
+                  ? "Eraser ON · Click any highlight to remove"
+                  : "Highlight eraser · Click to erase highlights"
+              }
+              className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] transition-colors ${
+                eraserOn
+                  ? "bg-[var(--danger-bg)] text-[var(--danger-text)] ring-1 ring-[var(--danger-border)] shadow-sm"
+                  : "text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
+              }`}
+            >
+              <Eraser className="h-[16px] w-[16px]" strokeWidth={1.75} />
+            </button>
           </div>
-        )}
 
         {showContentsRail && (
           <button
@@ -3012,7 +2389,7 @@ export function ReaderWorkspace({
           )}
         </button>
 
-        {allowHighlights && (
+        {allowMarginNotes && (
           <>
             <span className="mx-0.5 h-6 w-px shrink-0 bg-[var(--border)] sm:mx-0 sm:my-0.5 sm:h-px sm:w-6" aria-hidden="true" />
 
@@ -3046,7 +2423,7 @@ export function ReaderWorkspace({
       </nav>
 
       {/* Paint / WordPad Style Highlight Color Swatch Palette */}
-      {allowHighlights && colorPickerOpen && (
+      {colorPickerOpen && (
         <>
           <div
             className="fixed inset-0 z-40"
@@ -3161,9 +2538,7 @@ export function ReaderWorkspace({
       )}
 
       {/* Anchored Reader Tool Popover */}
-      {activeTool &&
-        (activeTool !== "bands" || allowStickyBands) &&
-        (activeTool !== "notes" || allowHighlights) && (
+      {activeTool && (activeTool !== "notes" || allowMarginNotes) && (
         <>
           <div
             className="fixed inset-0 z-30"
@@ -3180,8 +2555,6 @@ export function ReaderWorkspace({
               ? "Read aloud controls"
               : activeTool === "font"
               ? "Text size controls"
-              : activeTool === "bands"
-              ? "Sticky bands"
               : "Margin notes"
           }
           className="fixed inset-x-3 bottom-16 z-50 max-h-[min(68dvh,32rem)] overflow-y-auto rounded-[16px] border border-[var(--border)] bg-[var(--surface)]/95 p-4 shadow-[var(--shadow-lift)] backdrop-blur-md dialog-enter sm:inset-x-auto sm:bottom-auto sm:right-20 lg:right-24 sm:top-1/2 sm:w-[22rem] sm:max-h-[min(78dvh,36rem)] sm:-translate-y-1/2"
@@ -3196,8 +2569,6 @@ export function ReaderWorkspace({
                 ? "Read Aloud"
                 : activeTool === "font"
                 ? "Text Size"
-                : activeTool === "bands"
-                ? `Sticky Bands (${stickyBands.length})`
                 : `Margin Notes (${highlights.length})`}
             </h3>
             <button
@@ -3269,232 +2640,6 @@ export function ReaderWorkspace({
                   })}
                 </div>
               </div>
-            </div>
-          )}
-
-          {activeTool === "bands" && (
-            <div className="space-y-3.5">
-              {/* Write & Stick Composer */}
-              <div className="space-y-2.5 rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-                    Write on Sticky Band
-                  </span>
-                  <span className="font-mono text-[10px] text-[var(--muted)]">
-                    {getCurrentSpotSnapshot().label}
-                  </span>
-                </div>
-
-                {/* Live Writable Band Preview */}
-                <div
-                  style={{
-                    backgroundColor: STICKY_BAND_THEMES[bandDraftColor].tabBg,
-                    borderColor: STICKY_BAND_THEMES[bandDraftColor].border,
-                  }}
-                  className="flex items-center overflow-hidden rounded-[8px] border shadow-sm"
-                >
-                  <span
-                    className="h-10 w-2.5 shrink-0"
-                    style={{ backgroundColor: STICKY_BAND_THEMES[bandDraftColor].spineBg }}
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="text"
-                    maxLength={38}
-                    autoFocus
-                    value={bandDraftLabel}
-                    onChange={(e) => setBandDraftLabel(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleAddStickyBand();
-                      }
-                    }}
-                    placeholder={`Label (or "${getCurrentSpotSnapshot().label}")...`}
-                    aria-label="Sticky band text"
-                    style={{ color: STICKY_BAND_THEMES[bandDraftColor].textColor }}
-                    className="min-w-0 flex-1 bg-transparent px-2.5 py-2 text-xs font-semibold placeholder:opacity-55 focus:outline-none"
-                  />
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <div className="flex items-center gap-1.5" role="radiogroup" aria-label="Band color">
-                    {STICKY_BAND_COLOR_ORDER.map((c) => {
-                      const theme = STICKY_BAND_THEMES[c];
-                      const selected = bandDraftColor === c;
-                      return (
-                        <button
-                          key={c}
-                          type="button"
-                          onClick={() => setBandDraftColor(c)}
-                          aria-label={`Band color ${theme.label}`}
-                          title={theme.label}
-                          style={{
-                            backgroundColor: theme.tabBg,
-                            borderColor: theme.spineBg,
-                          }}
-                          className={`h-6 w-6 rounded-full border-2 transition-transform ${
-                            selected ? "scale-110 ring-2 ring-[var(--accent)]" : "opacity-80 hover:opacity-100"
-                          }`}
-                        />
-                      );
-                    })}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleAddStickyBand}
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[8px] bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
-                  >
-                    <Tag className="h-3.5 w-3.5" strokeWidth={1.9} />
-                    <span>Stick to Page</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Stuck Bands List */}
-              {stickyBands.length === 0 ? (
-                <p className="rounded-[10px] border border-dashed border-[var(--border)] bg-[var(--surface-2)]/60 p-3.5 text-xs text-[var(--muted)]">
-                  Write a short reminder above and stick it onto any slide, page, or chapter for instant jumping.
-                </p>
-              ) : (
-                <ul className="space-y-2">
-                  {stickyBands.map((band) => {
-                    const theme = STICKY_BAND_THEMES[band.color];
-                    const activeHere = isBandOnCurrentPage(band);
-                    const isEditing = editingBandId === band.id;
-                    return (
-                      <li
-                        key={band.id}
-                        className={`rounded-[10px] border bg-[var(--surface-2)] p-2.5 transition-colors ${
-                          activeHere
-                            ? "border-[var(--accent)] shadow-sm"
-                            : "border-[var(--border)]"
-                        }`}
-                      >
-                        {isEditing ? (
-                          <div className="space-y-2">
-                            <input
-                              type="text"
-                              maxLength={38}
-                              autoFocus
-                              value={editingBandLabel}
-                              onChange={(e) => setEditingBandLabel(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  e.preventDefault();
-                                  handleUpdateStickyBand(band.id, { label: editingBandLabel });
-                                }
-                              }}
-                              aria-label="Edit sticky band label"
-                              className="w-full rounded-[8px] border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-xs font-medium text-[var(--text)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
-                            />
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-1">
-                                {STICKY_BAND_COLOR_ORDER.map((c) => (
-                                  <button
-                                    key={c}
-                                    type="button"
-                                    onClick={() => handleUpdateStickyBand(band.id, { color: c })}
-                                    aria-label={`Change color to ${STICKY_BAND_THEMES[c].label}`}
-                                    style={{
-                                      backgroundColor: STICKY_BAND_THEMES[c].tabBg,
-                                      borderColor: STICKY_BAND_THEMES[c].spineBg,
-                                    }}
-                                    className={`h-5 w-5 rounded-full border ${
-                                      band.color === c ? "ring-2 ring-[var(--accent)]" : ""
-                                    }`}
-                                  />
-                                ))}
-                              </div>
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingBandId(null)}
-                                  className="rounded-[6px] px-2 py-1 text-[11px] text-[var(--muted)] hover:bg-[var(--surface)]"
-                                >
-                                  Cancel
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleUpdateStickyBand(band.id, { label: editingBandLabel })
-                                  }
-                                  className="inline-flex items-center gap-1 rounded-[6px] bg-[var(--accent)] px-2 py-1 text-[11px] font-semibold text-[var(--accent-fg)]"
-                                >
-                                  <Check className="h-3 w-3" />
-                                  Save
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="flex items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                jumpToSpot(
-                                  band.paragraphIndex,
-                                  band.pageNumber,
-                                  `Jumped to "${band.label}"`
-                                )
-                              }
-                              className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                            >
-                              <span
-                                style={{
-                                  backgroundColor: theme.tabBg,
-                                  color: theme.textColor,
-                                  borderColor: theme.border,
-                                }}
-                                className="inline-flex max-w-[11rem] shrink-0 items-center overflow-hidden rounded-[6px] border text-xs font-semibold"
-                              >
-                                <span
-                                  className="h-6 w-1.5 shrink-0"
-                                  style={{ backgroundColor: theme.spineBg }}
-                                  aria-hidden="true"
-                                />
-                                <span className="truncate px-2 py-0.5">{band.label}</span>
-                              </span>
-                              <span className="truncate font-mono text-[10px] text-[var(--muted)]">
-                                {band.pageNumber
-                                  ? `p.${band.pageNumber}`
-                                  : isTextSlidesActive
-                                    ? `Slide ${findSlideIndexForParagraph(band.paragraphIndex, slides) + 1}`
-                                    : getChapterTitleForParagraph(band.paragraphIndex) ?? `§${band.paragraphIndex + 1}`}
-                              </span>
-                            </button>
-
-                            <div className="flex shrink-0 items-center gap-0.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingBandId(band.id);
-                                  setEditingBandLabel(band.label);
-                                }}
-                                aria-label={`Edit "${band.label}" band`}
-                                title="Edit band"
-                                className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
-                              >
-                                <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveStickyBand(band.id)}
-                                aria-label={`Peel off "${band.label}" band`}
-                                title="Peel off band"
-                                className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--danger-text)]"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
             </div>
           )}
 
@@ -3718,7 +2863,20 @@ export function ReaderWorkspace({
                             <span className="truncate">
                               {(() => {
                                 const current = speechVoices.find((v) => v.voiceURI === speechVoiceURI);
-                                if (!current) return "Default voice";
+                                if (!current) {
+                                  const autoVoice = pickDefaultVoiceForLanguage(
+                                    speechVoices,
+                                    bookLanguage
+                                  );
+                                  if (autoVoice) {
+                                    const shortAuto = autoVoice.name
+                                      .replace(/^Microsoft\s+/i, "")
+                                      .replace(/\s*-\s*.*$/, "")
+                                      .trim();
+                                    return `Auto: ${shortAuto} (${autoVoice.lang})`;
+                                  }
+                                  return `Auto (${bookLanguage.toUpperCase()})`;
+                                }
                                 const shortName = current.name
                                   .replace(/^Microsoft\s+/i, "")
                                   .replace(/\s*-\s*.*$/, "")
@@ -3769,10 +2927,12 @@ export function ReaderWorkspace({
                                 : "text-[var(--text)] hover:bg-[var(--surface-2)]"
                             }`}
                           >
-                            <span className="truncate">Default voice</span>
+                            <span className="truncate">
+                              Auto ({bookLanguage.toUpperCase()})
+                            </span>
                             {speechVoiceURI === "" && <Check className="h-3 w-3 shrink-0" />}
                           </button>
-                          {speechVoices.map((v) => {
+                          {sortedSpeechVoices.map((v) => {
                             const selected = speechVoiceURI === v.voiceURI;
                             const shortName = v.name
                               .replace(/^Microsoft\s+/i, "")
@@ -3875,47 +3035,6 @@ export function ReaderWorkspace({
             </div>
           )}
         </aside>
-        </>
-      )}
-
-      {vocabDef && (
-        <>
-          <div
-            className="fixed inset-0 z-40"
-            onClick={() => setVocabDef(null)}
-            aria-hidden="true"
-          />
-          <div
-            role="dialog"
-          aria-label="Word meaning"
-          className="fixed bottom-28 sm:bottom-24 left-1/2 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow-lift)]"
-        >
-          <div className="flex items-center justify-between">
-            <h3 className="font-serif text-lg font-semibold text-[var(--text)]">
-              {vocabDef.word}
-            </h3>
-            <button
-              type="button"
-              onClick={() => setVocabDef(null)}
-              className="text-xs text-[var(--muted)]"
-            >
-              Close
-            </button>
-          </div>
-          <p className="mt-1.5 text-xs leading-relaxed text-[var(--muted)]">
-            {vocabDef.meaning}
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              showBriefToast(`Saved "${vocabDef.word}" to Vocabulary`);
-              setVocabDef(null);
-            }}
-            className="mt-3 inline-flex min-h-[36px] items-center rounded-[8px] bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)]"
-          >
-            Save to Vocabulary
-          </button>
-        </div>
         </>
       )}
 

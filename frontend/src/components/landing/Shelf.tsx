@@ -15,11 +15,13 @@ import {
 import type { BookItem } from "@/lib/types";
 import { useAuthSession } from "@/lib/useAuthSession";
 
-const SHOWCASE_BOOKS: LibraryBook[] = INITIAL_DEMO_BOOKS.map((book, idx) => ({
+const SHOWCASE_BOOKS: LibraryBook[] = INITIAL_DEMO_BOOKS.slice(0, 3).map((book) => ({
   ...book,
-  hasRibbon: idx === 0 || idx === 1,
-  ribbonMode: idx === 0 || idx === 1 ? "pinned" : undefined,
-  ribbonLabel: idx === 0 ? "Slide 12" : idx === 1 ? "Book IV" : undefined,
+  status: "unread",
+  progressPercent: 0,
+  hasRibbon: false,
+  ribbonMode: undefined,
+  ribbonLabel: undefined,
 }));
 
 export function Shelf() {
@@ -59,15 +61,23 @@ export function Shelf() {
         <div className="scroll-reveal shadow-classic-card rounded-[18px] sm:rounded-[22px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-8 lg:p-10">
           <div className="flex flex-wrap items-end justify-between gap-3 mb-5 sm:mb-7">
             <div>
-              <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.14em] text-[var(--eyebrow)]">
-                Interactive Bookcase
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.14em] text-[var(--eyebrow)]">
+                  Interactive Bookcase
+                </p>
+                {checked && !user && (
+                  <span className="rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
+                    Demo Preview
+                  </span>
+                )}
+              </div>
               <h2 className="mt-1.5 sm:mt-2 font-serif text-[clamp(1.4rem,1.05rem+1.5vw,2.15rem)] font-semibold tracking-tight text-[var(--text)]">
                 Your own 3D oak bookcase, in one quiet place
               </h2>
               <p className="mt-1.5 sm:mt-2 max-w-2xl text-[14px] sm:text-[15px] text-[var(--muted)]">
-                Try it right here: click any angled spine to preview its cover and opening page,
-                then open the book straight into the reader.
+                {user
+                  ? "Try it right here: click any angled spine to preview its cover and opening page, then open the book straight into the reader."
+                  : "Preview how your 3D oak bookcase looks. Sign in to upload your own books and read them inside the reader."}
               </p>
             </div>
 
@@ -83,12 +93,15 @@ export function Shelf() {
           <WoodBookcaseShelf
             books={displayedBooks}
             isGuest={!user}
+            interactive={Boolean(user)}
             defaultPerRow={8}
             minShelves={1}
             caption={
               user && displayedBooks.length === 0
                 ? "Your recent 5 books will appear here once you upload a book in Library."
-                : "Click any spine above to open the quick page preview dialog."
+                : !user
+                  ? "Demo books for display only — sign in to upload and open your own books."
+                  : "Click any spine above to open the quick page preview dialog."
             }
           />
         </div>

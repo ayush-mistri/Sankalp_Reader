@@ -3,32 +3,28 @@
 import Link from "next/link";
 import {
   BookOpen,
-  CheckCircle2,
   Clock,
   Flame,
   Gauge,
-  Layers,
   Sparkles,
-  Tag,
   Target,
   TrendingUp,
 } from "lucide-react";
 import { useMemo, useState, useSyncExternalStore } from "react";
-import { useScrollLock } from "@/lib/useScrollLock";
 import {
-  collectLibraryStudyFeed,
+  computeBookCompletionEstimate,
   computeReadingMetrics,
   formatRelativeReadDate,
   getLibrarySnapshot,
   getReadingStatsSnapshot,
   getServerLibrarySnapshot,
   getServerReadingStatsSnapshot,
-  recordReadingActivity,
   subscribeLibrary,
   subscribeReadingStats,
   toggleBookFavourite,
   updateReadingGoals,
 } from "@/lib/localBookStore";
+import { BookFrontCover } from "@/components/library/BookFrontCover";
 import { WoodBookcaseShelf } from "@/components/library/BookshelfSpines";
 import { useWorkspacePrefs } from "@/lib/workspaceModeStore";
 import {
@@ -113,12 +109,6 @@ export function DashboardContent({
       ? Math.round((gameStats.totalSolved / gameStats.totalRounds) * 100)
       : 0;
 
-  const [reviewOpen, setReviewOpen] = useState(false);
-  useScrollLock(reviewOpen);
-  const [reviewIndex, setReviewIndex] = useState(0);
-  const [showAnswer, setShowAnswer] = useState(false);
-  const [reviewedInModal, setReviewedInModal] = useState(0);
-  const [practiceAgain, setPracticeAgain] = useState(false);
   const [chartMode, setChartMode] = useState<"pages" | "minutes" | "wpm">("pages");
   const [chartRange, setChartRange] = useState<"week" | "month">("week");
   const [streakRange, setStreakRange] = useState<"7d" | "30d">("30d");
@@ -126,14 +116,8 @@ export function DashboardContent({
   const metrics = useMemo(() => computeReadingMetrics(stats), [stats]);
   const { prefs: workspacePrefs } = useWorkspacePrefs();
   const isReaderMode = workspacePrefs.mode === "reader";
-  const showFlashcards = workspacePrefs.features.flashcardsRevision;
-  const showSpeedStats = workspacePrefs.features.speedStats;
-  const showReadingStreak = workspacePrefs.features.dashboardStreak;
-  const showDailyGoal = workspacePrefs.features.dashboardGoal;
-  const showDeepFocus = workspacePrefs.features.dashboardFocus;
   const showWordFlashCard = workspacePrefs.features.dashboardWordFlash;
-  const showRecentBooks = workspacePrefs.features.dashboardRecentBooks;
-  const hasLeftAnalyticsCol = showSpeedStats;
+  const kpiGridCols = showWordFlashCard ? "lg:grid-cols-4" : "lg:grid-cols-3";
 
   const sortedBooks = useMemo(
     () =>
@@ -142,24 +126,17 @@ export function DashboardContent({
   );
 
   const featuredBook = sortedBooks[0];
-
-  const recentBookcaseBooks = useMemo(
-    () => sortedBooks.slice(0, hasLeftAnalyticsCol ? 6 : 12),
-    [sortedBooks, hasLeftAnalyticsCol]
+  const featuredEstimate = useMemo(
+    () => (featuredBook ? computeBookCompletionEstimate(featuredBook, metrics.activeWpm) : null),
+    [featuredBook, metrics.activeWpm]
   );
 
-  const studyFeed = useMemo(() => {
-    if (!hydrated) return [];
-    return collectLibraryStudyFeed(books);
-  }, [hydrated, books]);
-
-  const revisionDeck = useMemo(() => {
-    const flashcards = studyFeed.filter((item) => item.isFlashcard || item.kind === "highlight");
-    return flashcards.slice(0, 8);
-  }, [studyFeed]);
+  const recentBookcaseBooks = useMemo(
+    () => sortedBooks.slice(0, 6),
+    [sortedBooks]
+  );
 
   const totalHighlightsAll = books.reduce((sum, b) => sum + (b.highlightsCount ?? 0), 0);
-  const totalBandsAll = books.reduce((sum, b) => sum + (b.stickyBandsCount ?? 0), 0);
 
   const dailyGoalPages = Math.max(1, stats.dailyGoalPages);
   const goalRatio = Math.min(1, metrics.today.pagesRead / dailyGoalPages);
@@ -180,12 +157,6 @@ export function DashboardContent({
   const gaugeDashOffset = Number((gaugeArcLength * (1 - speedFraction)).toFixed(1));
   const paceTier = getPaceTier(metrics.activeWpm);
 
-  const totalDue = revisionDeck.length;
-  const completedCardsToday = Math.min(totalDue, metrics.today.cardsReviewed);
-  const remainingDue = Math.max(0, totalDue - completedCardsToday);
-  const currentCard = revisionDeck[reviewIndex % Math.max(1, revisionDeck.length)];
-  const reviewFinished = practiceAgain ? reviewedInModal >= totalDue : remainingDue === 0;
-
   // Weekly / Monthly chart scale
   const chartDays = chartRange === "month" ? metrics.monthDays : metrics.weekDays;
   const chartValues = chartDays.map((d) =>
@@ -198,20 +169,6 @@ export function DashboardContent({
       ? stats.dailyMinutesGoal
       : stats.targetWpm;
   const chartMax = Math.max(chartGoalLine, ...chartValues, 10);
-
-  function handleRateCard() {
-    recordReadingActivity({ cardsDelta: 1 });
-    setReviewedInModal((c) => c + 1);
-    setReviewIndex((i) => i + 1);
-    setShowAnswer(false);
-  }
-
-  function handleOpenRevision() {
-    setPracticeAgain(remainingDue === 0);
-    setReviewOpen(true);
-    setReviewedInModal(0);
-    setShowAnswer(false);
-  }
 
   return (
     <main className="w-full space-y-3.5 sm:space-y-5">
@@ -228,8 +185,8 @@ export function DashboardContent({
           <p className="mt-1 text-[13px] sm:text-[14px] text-[var(--muted)]">
             {pagesRemaining === 0 ? (
               <>
-                Daily goal crushed ({metrics.today.pagesRead} pages read
-                {showSpeedStats ? ` · ${formatFocusDuration(metrics.today.activeSeconds)} focus` : ""}). Keep your{" "}
+                Daily goal crushed ({metrics.today.pagesRead} pages read ·{" "}
+                {formatFocusDuration(metrics.today.activeSeconds)} focus). Keep your{" "}
                 <span className="font-semibold text-[var(--text)]">
                   {metrics.currentStreakDays}-day streak
                 </span>{" "}
@@ -238,12 +195,10 @@ export function DashboardContent({
             ) : metrics.currentStreakDays > 0 && !metrics.todayGoalDone ? (
               <>
                 Finish your daily goal ({pagesRemaining} {pagesRemaining === 1 ? "page" : "pages"} left) to lock Day{" "}
-                {metrics.currentStreakDays + 1} of your streak
-                {showSpeedStats
-                  ? ` (~${estMinutesLeft} min at ${metrics.activeWpm > 0 ? metrics.activeWpm : stats.targetWpm} WPM).`
-                  : "."}
+                {metrics.currentStreakDays + 1} of your streak (~{estMinutesLeft} min at{" "}
+                {metrics.activeWpm > 0 ? metrics.activeWpm : stats.targetWpm} WPM).
               </>
-            ) : showSpeedStats && metrics.activeWpm > 0 ? (
+            ) : metrics.activeWpm > 0 ? (
               <>
                 {pagesRemaining} more {pagesRemaining === 1 ? "page" : "pages"} to reach today&apos;s
                 goal — ~{estMinutesLeft} min at your{" "}
@@ -257,25 +212,12 @@ export function DashboardContent({
             )}
           </p>
         </div>
-
-        {showFlashcards && (
-          <button
-            type="button"
-            onClick={handleOpenRevision}
-            className="shadow-classic-card inline-flex min-h-[42px] sm:min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-[12px] bg-[var(--accent)] px-5 text-[13px] sm:text-[14px] font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
-          >
-            <Layers className="h-4 w-4" strokeWidth={1.75} />
-            <span>
-              {remainingDue > 0 ? `Start revision (${remainingDue})` : "Review flashcards"}
-            </span>
-          </button>
-        )}
       </div>
 
-      {/* 2. Continue Reading Hero + Right Feature Card (Revision or Reading Streak) */}
+      {/* 2. Continue Reading Hero + Reading Streak */}
       <div className="grid gap-3.5 sm:gap-5 xl:grid-cols-[1.35fr_1fr]">
         <div
-          className="panel-enter hover-lift shadow-classic-card relative grid grid-cols-[1fr_88px] items-center gap-3.5 sm:gap-5 overflow-hidden rounded-[16px] sm:rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:grid-cols-[1fr_124px] md:grid-cols-[1fr_132px] lg:grid-cols-[1fr_148px] xl:grid-cols-[1fr_156px] sm:p-6"
+          className="panel-enter hover-lift shadow-classic-card relative flex flex-col gap-3.5 overflow-hidden rounded-[16px] sm:rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:grid sm:grid-cols-[1fr_132px] sm:items-center sm:gap-5 lg:grid-cols-[1fr_148px] xl:grid-cols-[1fr_156px] sm:p-6"
           style={{
             backgroundImage:
               "radial-gradient(circle at top right, rgba(212, 163, 89, 0.14), transparent 58%)",
@@ -283,58 +225,116 @@ export function DashboardContent({
         >
           <div className="flex h-full min-w-0 flex-col justify-between">
             <div>
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)]/12 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" aria-hidden="true" />
-                  Continue reading
-                </span>
-                {featuredBook?.hasRibbon && featuredBook?.ribbonMode === "pinned" && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#B83A3A]/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#B83A3A] dark:text-[#FCA5A5]">
-                    Ribbon · {featuredBook.ribbonLabel ?? "Marked"}
-                  </span>
-                )}
-              </div>
-
-              <h2 className="mt-2 font-serif text-lg sm:text-2xl lg:text-[26px] font-semibold leading-snug text-[var(--text)] line-clamp-2">
-                {featuredBook ? featuredBook.title : "No books on your desk yet"}
-              </h2>
-              {featuredBook ? (
-                <>
-                  <p className="mt-1 text-xs text-[var(--muted)]">
-                    {featuredBook.author || "Personal Volume"} ·{" "}
-                    <span className="font-mono font-medium text-[var(--text)]">
-                      {featuredBook.format.toUpperCase()}
-                    </span>{" "}
-                    · {featuredBook.progressPercent ?? 0}% complete
-                    {hydrated
-                      ? ` · ${formatRelativeReadDate(featuredBook.lastOpenedAt, featuredBook.lastRead)}`
-                      : ""}
-                  </p>
-
-                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted)]">
-                    <span className="inline-flex items-center gap-1 rounded-[7px] border border-[var(--border)]/70 bg-[var(--surface-2)] px-2 py-0.5">
-                      <Sparkles className="h-3 w-3 text-[var(--eyebrow)]" />
-                      {featuredBook.highlightsCount ?? 0} notes
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)]/12 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" aria-hidden="true" />
+                      Continue reading
                     </span>
-                    {(featuredBook.stickyBandsCount ?? 0) > 0 && (
-                      <span className="inline-flex items-center gap-1 rounded-[7px] border border-[var(--border)]/70 bg-[var(--surface-2)] px-2 py-0.5">
-                        <Tag className="h-3 w-3 text-[var(--accent)]" />
-                        {featuredBook.stickyBandsCount} sticky{" "}
-                        {featuredBook.stickyBandsCount === 1 ? "band" : "bands"}
+                    {featuredBook?.hasRibbon && featuredBook?.ribbonMode === "pinned" && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#B83A3A]/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#B83A3A] dark:text-[#FCA5A5]">
+                        Ribbon · {featuredBook.ribbonLabel ?? "Marked"}
                       </span>
                     )}
-                    {featuredBook.currentPage && featuredBook.totalPages ? (
-                      <span className="inline-flex items-center rounded-[7px] border border-[var(--border)]/70 bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[10px]">
-                        p. {featuredBook.currentPage}/{featuredBook.totalPages}
-                      </span>
-                    ) : null}
                   </div>
 
-                  <div className="mt-3 sm:mt-4 h-2 w-full overflow-hidden rounded-full bg-[var(--surface-2)]">
-                    <div
-                      className="h-full rounded-full bg-[var(--accent)] transition-all duration-500"
-                      style={{ width: `${Math.max(4, featuredBook.progressPercent ?? 0)}%` }}
+                  <h2 className="mt-2 font-serif text-lg sm:text-2xl lg:text-[26px] font-semibold leading-snug text-[var(--text)] line-clamp-2">
+                    {featuredBook ? featuredBook.title : "No books on your desk yet"}
+                  </h2>
+                  {featuredBook && (
+                    <p className="mt-1 truncate text-xs text-[var(--muted)]">
+                      {featuredBook.author || "Personal Volume"} ·{" "}
+                      <span className="font-mono font-medium text-[var(--text)]">
+                        {featuredBook.format.toUpperCase()}
+                      </span>
+                      {hydrated
+                        ? ` · ${formatRelativeReadDate(featuredBook.lastOpenedAt, featuredBook.lastRead)}`
+                        : ""}
+                    </p>
+                  )}
+                </div>
+
+                {/* Compact Cover Thumbnail on Narrow Screens */}
+                <div className="sm:hidden shrink-0 w-[68px] overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] shadow-sm">
+                  {featuredBook ? (
+                    <BookFrontCover
+                      title={featuredBook.title}
+                      author={featuredBook.author}
+                      format={featuredBook.format}
+                      coverDataUrl={featuredBook.coverDataUrl}
+                      compact
                     />
+                  ) : (
+                    <img
+                      src="/images/hero-desk.jpg"
+                      alt="Open book and brass fountain pen on study desk"
+                      className="aspect-[3/4] h-auto w-full object-cover object-center"
+                    />
+                  )}
+                </div>
+              </div>
+
+              {featuredBook ? (
+                <>
+
+                  <div className="mt-3 sm:mt-4 rounded-[12px] border border-[var(--border)]/70 bg-[var(--surface-2)]/65 p-3 space-y-2">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 text-[11px]">
+                      <div className="flex items-baseline gap-2">
+                        <span className="font-semibold text-[var(--text)] tabular-nums">
+                          {featuredEstimate?.progressPercent ?? 0}% complete
+                        </span>
+                        {featuredBook.currentPage && featuredBook.totalPages ? (
+                          <span className="font-mono text-[10px] text-[var(--muted)] tabular-nums">
+                            p. {featuredBook.currentPage}/{featuredBook.totalPages}
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="font-mono text-[10px] text-[var(--muted)] tabular-nums">
+                        {featuredEstimate?.remainingMinutes !== null && featuredEstimate?.remainingMinutes !== undefined
+                          ? featuredEstimate.remainingMinutes === 0
+                            ? "Finished"
+                            : `~${formatFocusDuration(featuredEstimate.remainingMinutes * 60)} left`
+                          : "Open once to estimate time"}
+                      </span>
+                    </div>
+
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface)]">
+                      <div
+                        className="h-full rounded-full bg-[var(--accent)] transition-all duration-500"
+                        style={{ width: `${Math.max(4, featuredEstimate?.progressPercent ?? 0)}%` }}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-[var(--muted)]">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="inline-flex items-center gap-1">
+                          <Sparkles className="h-3 w-3 text-[var(--eyebrow)]" />
+                          {featuredBook.highlightsCount ?? 0} notes
+                        </span>
+                      </div>
+
+                      {featuredBook.targetFinishDate && featuredEstimate && (
+                        <span>
+                          {featuredEstimate.overdue ? (
+                            <span className="font-medium text-[var(--danger-text)]">
+                              Target passed ({featuredBook.targetFinishDate})
+                              {featuredEstimate.remainingPages ? ` · ${featuredEstimate.remainingPages}p left` : ""}
+                            </span>
+                          ) : (
+                            <span>
+                              Target{" "}
+                              <strong className="text-[var(--text)]">{featuredBook.targetFinishDate}</strong>
+                              {featuredEstimate.daysLeft !== null &&
+                                ` (${featuredEstimate.daysLeft === 0 ? "today" : `${featuredEstimate.daysLeft}d left`})`}
+                              {featuredEstimate.pagesPerDay !== null && featuredEstimate.pagesPerDay > 0
+                                ? ` · ${featuredEstimate.pagesPerDay}p/day`
+                                : ""}
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </>
               ) : (
@@ -377,69 +377,26 @@ export function DashboardContent({
             </div>
           </div>
 
-          <div className="photo-zoom shadow-classic-photo relative overflow-hidden rounded-[10px] sm:rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] justify-self-end w-full max-w-[156px]">
-            <img
-              src={featuredBook?.coverDataUrl || "/images/hero-desk.jpg"}
-              alt={
-                featuredBook?.coverDataUrl
-                  ? `${featuredBook.title} cover`
-                  : "Open book and brass fountain pen on study desk"
-              }
-              className={`aspect-[3/4] h-auto w-full ${
-                featuredBook?.coverDataUrl ? "object-contain bg-[var(--surface-2)]" : "object-cover object-center"
-              }`}
-            />
-            <span className="absolute bottom-1.5 right-1.5 rounded-[6px] bg-black/70 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-white backdrop-blur-sm">
-              {featuredBook?.format.toUpperCase() ?? "PDF"}
-            </span>
+          <div className="hidden sm:block photo-zoom shadow-classic-photo relative overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] justify-self-end w-full max-w-[156px]">
+            {featuredBook ? (
+              <BookFrontCover
+                title={featuredBook.title}
+                author={featuredBook.author}
+                format={featuredBook.format}
+                coverDataUrl={featuredBook.coverDataUrl}
+              />
+            ) : (
+              <img
+                src="/images/hero-desk.jpg"
+                alt="Open book and brass fountain pen on study desk"
+                className="aspect-[3/4] h-auto w-full object-cover object-center"
+              />
+            )}
           </div>
         </div>
 
-        {showFlashcards ? (
-          <div
-            className="panel-enter card-stagger-1 hover-lift shadow-classic-card flex flex-col justify-between rounded-[16px] sm:rounded-[18px] border border-[#D4A359]/45 p-4 sm:p-6 text-[#FAF7F0]"
-            style={{
-              background: "linear-gradient(135deg, var(--featured-grad-from), var(--featured-grad-to))",
-            }}
-          >
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#E2B365]">
-                  Active recall &amp; revision
-                </p>
-                <span className="rounded-full bg-white/10 px-2.5 py-0.5 font-mono text-[10px] font-medium text-[#E2B365]">
-                  {completedCardsToday}/{totalDue} done
-                </span>
-              </div>
-              <div className="mt-2.5 flex items-baseline gap-2.5">
-                <span className="font-serif text-4xl font-bold text-[#FAF7F0] tabular-nums">
-                  {remainingDue}
-                </span>
-                <span className="text-sm text-[#D2DDD6]">
-                  {remainingDue === 1 ? "card left today" : "cards left today"}
-                </span>
-              </div>
-              <p className="mt-2 text-xs leading-relaxed text-[#D2DDD6]">
-                Spaced review synced from your saved book highlights and sticky flags.
-              </p>
-            </div>
-
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={handleOpenRevision}
-                className="inline-flex min-h-[42px] w-fit items-center rounded-[10px] bg-[#E2B365] px-5 text-xs font-semibold text-[#0E1612] hover:bg-[#EEC37B]"
-              >
-                {remainingDue > 0 ? "Start session" : "Practice again"}
-              </button>
-              <span className="font-mono text-[11px] text-[#D2DDD6]">
-                {totalHighlightsAll + totalBandsAll} total cues
-              </span>
-            </div>
-          </div>
-        ) : showReadingStreak ? (
-          <div
-            className="panel-enter card-stagger-1 hover-lift shadow-classic-card flex flex-col justify-between rounded-[16px] sm:rounded-[20px] border border-[#D4A359]/45 p-4 sm:p-6 text-[#FAF7F0]"
+        <div
+          className="panel-enter card-stagger-1 hover-lift shadow-classic-card flex flex-col justify-between rounded-[16px] sm:rounded-[20px] border border-[#D4A359]/45 p-4 sm:p-6 text-[#FAF7F0]"
             style={{
               background: "linear-gradient(135deg, var(--featured-grad-from), var(--featured-grad-to))",
             }}
@@ -468,18 +425,29 @@ export function DashboardContent({
                     ))}
                   </div>
                   <span className="rounded-full bg-white/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#E2B365] tabular-nums">
-                    Best {metrics.bestStreakDays}d
+                    Max {metrics.bestStreakDays}d
                   </span>
                 </div>
               </div>
 
-              <div className="mt-3 flex items-baseline gap-2.5">
-                <span className="font-serif text-4xl sm:text-[42px] font-bold leading-none text-[#FAF7F0] tabular-nums">
-                  {metrics.currentStreakDays}
-                </span>
-                <span className="text-sm text-[#D2DDD6]">
-                  {metrics.currentStreakDays === 1 ? "consecutive day" : "consecutive days"}
-                </span>
+              <div className="mt-3 flex flex-wrap items-baseline justify-between gap-3">
+                <div className="flex items-baseline gap-2.5">
+                  <span className="font-serif text-4xl sm:text-[42px] font-bold leading-none text-[#FAF7F0] tabular-nums">
+                    {metrics.currentStreakDays}
+                  </span>
+                  <span className="text-sm text-[#D2DDD6]">
+                    {metrics.currentStreakDays === 1 ? "consecutive day" : "consecutive days"}
+                  </span>
+                </div>
+
+                <div className="flex items-baseline gap-1.5 rounded-[10px] bg-white/10 px-2.5 py-1">
+                  <span className="font-serif text-lg font-bold leading-none text-[#E2B365] tabular-nums">
+                    {metrics.totalStreakDays}
+                  </span>
+                  <span className="text-[11px] text-[#D2DDD6]">
+                    total {metrics.totalStreakDays === 1 ? "day" : "days"}
+                  </span>
+                </div>
               </div>
 
               <p className="mt-2 text-xs leading-relaxed text-[#D2DDD6]">
@@ -544,20 +512,12 @@ export function DashboardContent({
               )}
             </div>
           </div>
-        ) : null}
       </div>
 
       {/* 3. Self-Improvement Metrics: Reading Speed Gauge + Daily Goal + Deep Focus + Word Flash Streak */}
       <div
-        className={`grid grid-cols-2 gap-2.5 sm:gap-4 ${
-          showSpeedStats
-            ? showFlashcards
-              ? "xl:grid-cols-5"
-              : "lg:grid-cols-4"
-            : ""
-        }`}
+        className={`grid grid-cols-2 gap-2.5 sm:gap-4 ${kpiGridCols}`}
       >
-        {showSpeedStats && (
           <div className="panel-enter card-stagger-1 hover-lift shadow-classic-card flex flex-col justify-between rounded-[14px] sm:rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-3 sm:p-5 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <span className="inline-flex items-center gap-1 whitespace-nowrap text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.1em] sm:tracking-[0.12em] text-[var(--eyebrow)]">
@@ -630,10 +590,8 @@ export function DashboardContent({
             </div>
           </div>
         </div>
-        )}
 
         {/* Card B: Customizable Daily Goal Ring */}
-        {showDailyGoal && (
         <div className="panel-enter card-stagger-2 hover-lift shadow-classic-card flex flex-col justify-between rounded-[14px] sm:rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-3 sm:p-5 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <span className="inline-flex items-center gap-1 whitespace-nowrap text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.1em] sm:tracking-[0.12em] text-[var(--eyebrow)]">
@@ -695,56 +653,8 @@ export function DashboardContent({
             </div>
           </div>
         </div>
-        )}
-
-        {/* Card C: Reading Streak (only in KPI row when Study mode uses the right hero slot for Revision) */}
-        {showFlashcards && (
-        <div className="panel-enter card-stagger-3 hover-lift shadow-classic-card flex flex-col justify-between rounded-[14px] sm:rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-3 sm:p-5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--eyebrow)]">
-              <Flame className="h-3.5 w-3.5 text-[#D97706]" />
-              Reading streak
-            </span>
-            <span className="font-mono text-[10px] text-[var(--muted)] tabular-nums">
-              Best {metrics.bestStreakDays}d
-            </span>
-          </div>
-
-          <div className="mt-2.5 flex items-baseline gap-2">
-            <span className="font-serif text-2xl sm:text-[26px] font-bold text-[var(--text)] tabular-nums">
-              {metrics.currentStreakDays}
-            </span>
-            <span className="text-xs font-medium text-[var(--muted)]">
-              {metrics.currentStreakDays === 1 ? "consecutive day" : "consecutive days"}
-            </span>
-          </div>
-
-          <div className="mt-2.5 grid grid-cols-7 gap-1" aria-label="7-day habit tracker">
-            {metrics.weekDays.map((d) => {
-              const active = d.pagesRead >= dailyGoalPages;
-              return (
-                <div key={d.date} className="flex flex-col items-center gap-1">
-                  <span
-                    title={`${d.label}: ${d.pagesRead} / ${dailyGoalPages} pages`}
-                    className={`flex h-6 w-6 items-center justify-center rounded-full font-mono text-[9px] font-semibold transition-colors ${
-                      active
-                        ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                        : d.isToday
-                        ? "border-2 border-dashed border-[var(--accent)] text-[var(--accent)]"
-                        : "border border-[var(--border)] bg-[var(--surface-2)] text-[var(--muted)]"
-                    }`}
-                  >
-                    {d.label.slice(0, 1)}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-        )}
 
         {/* Card D: Focus Time & Active Study Capture */}
-        {showDeepFocus && (
           <div className="panel-enter card-stagger-3 hover-lift shadow-classic-card flex flex-col justify-between rounded-[14px] sm:rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-3 sm:p-5">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--eyebrow)]">
@@ -773,10 +683,8 @@ export function DashboardContent({
 
             <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[var(--border)]/70 pt-2 text-[11px] text-[var(--muted)]">
               <span>{totalHighlightsAll} highlights</span>
-              <span>{totalBandsAll} sticky bands</span>
             </div>
           </div>
-        )}
 
         {/* Card E: Word Flash Game Stats */}
         {showWordFlashCard && (
@@ -819,12 +727,9 @@ export function DashboardContent({
       </div>
 
       {/* 4. Interactive 7-Day Activity Analytics + Recent Books & Vault Storage */}
-      {(hasLeftAnalyticsCol || showRecentBooks) && (
-      <div className={hasLeftAnalyticsCol && showRecentBooks ? "grid gap-5 lg:grid-cols-[1.25fr_1fr]" : "grid gap-5"}>
+      <div className="grid gap-5 lg:grid-cols-[1.25fr_1fr]">
         {/* Left column stack: Weekly Activity Chart */}
-        {hasLeftAnalyticsCol && (
         <div className="space-y-5 min-w-0">
-          {showSpeedStats && (
           <div className="panel-enter shadow-classic-card rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -956,12 +861,9 @@ export function DashboardContent({
               </div>
             </div>
           </div>
-          )}
         </div>
-        )}
 
         {/* Right column: Small Shelf of Recent Books + Private Vault Meter */}
-        {showRecentBooks && (
         <div className="shadow-classic-card flex flex-col justify-between rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-6 min-w-0">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--eyebrow)]">
@@ -973,103 +875,14 @@ export function DashboardContent({
 
             <WoodBookcaseShelf
               books={recentBookcaseBooks}
-              defaultPerRow={hasLeftAnalyticsCol ? 5 : 10}
+              defaultPerRow={5}
               minShelves={1}
               onOpenBook={onOpenBook}
               onToggleFavourite={toggleBookFavourite}
             />
           </div>
         </div>
-        )}
       </div>
-      )}
-
-      {/* SM-2 Today's Revision Modal */}
-      {reviewOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setReviewOpen(false)}
-          className="backdrop-enter fixed inset-0 z-50 flex cursor-pointer items-center justify-center bg-black/60 px-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="dialog-enter shadow-classic-hero w-full max-w-md cursor-default rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-6"
-          >
-            {reviewFinished ? (
-              <div className="space-y-3 py-4 text-center">
-                <CheckCircle2 className="mx-auto h-10 w-10 text-[var(--accent)]" strokeWidth={1.75} />
-                <h3 className="font-serif text-2xl font-semibold text-[var(--text)]">
-                  All caught up for today
-                </h3>
-                <p className="text-sm text-[var(--muted)]">
-                  You reviewed {totalDue} study {totalDue === 1 ? "card" : "cards"} today.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setReviewOpen(false)}
-                  className="mt-2 inline-flex min-h-[44px] items-center rounded-[12px] bg-[var(--accent)] px-6 text-xs font-semibold text-[var(--accent-fg)]"
-                >
-                  Back to Overview
-                </button>
-              </div>
-            ) : (
-              <>
-                <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-                  <span>
-                    {currentCard.bookTitle} · Card {Math.min(reviewedInModal + 1, totalDue)} of{" "}
-                    {totalDue}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setReviewOpen(false)}
-                    className="font-semibold text-[var(--text)] hover:text-[var(--accent)]"
-                  >
-                    Close
-                  </button>
-                </div>
-
-                <div className="mt-4 rounded-[14px] border border-[var(--border)] bg-[var(--surface-2)] p-4">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
-                    {currentCard.tag}
-                  </p>
-                  <p className="mt-2 font-serif text-lg leading-relaxed text-[var(--text)]">
-                    {currentCard.kind === "band" ? currentCard.text : <>&ldquo;{currentCard.text}&rdquo;</>}
-                  </p>
-                  {showAnswer && (
-                    <p className="mt-3 border-t border-[var(--border)] pt-3 text-xs text-[var(--muted)]">
-                      Recall prompt: Explain this idea in your own words or apply it to today&apos;s notes.
-                    </p>
-                  )}
-                </div>
-
-                {!showAnswer ? (
-                  <button
-                    type="button"
-                    onClick={() => setShowAnswer(true)}
-                    className="mt-5 inline-flex min-h-[44px] w-full items-center justify-center rounded-[12px] bg-[var(--accent)] text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
-                  >
-                    Show note &amp; rate
-                  </button>
-                ) : (
-                  <div className="mt-5 grid grid-cols-4 gap-2">
-                    {["Again", "Hard", "Good", "Easy"].map((rating) => (
-                      <button
-                        key={rating}
-                        type="button"
-                        onClick={handleRateCard}
-                        className="min-h-[44px] rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-fg)]"
-                      >
-                        {rating}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-      )}
     </main>
   );
 }

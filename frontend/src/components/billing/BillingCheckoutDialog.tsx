@@ -30,6 +30,7 @@ interface RazorpayConstructor {
     currency: string;
     name: string;
     description: string;
+    image?: string;
     order_id: string;
     prefill?: { name?: string; email?: string };
     theme?: { color?: string };
@@ -162,6 +163,9 @@ function BillingCheckoutDialogInner({
       currency: order.currency || "INR",
       name: "Sankalp Reader",
       description: `${plan.title} Membership`,
+      ...(window.location.protocol === "https:"
+        ? { image: `${window.location.origin}/images/sankalp-reader-logo.png` }
+        : {}),
       order_id: order.razorpayOrderId,
       prefill: {
         name: order.boundName || user.fullName,
@@ -191,7 +195,7 @@ function BillingCheckoutDialogInner({
             updateAuthUser({
               plan: verified.plan || "Premium",
               maxStorageBytes: 5 * 1024 * 1024 * 1024,
-              maxFileSizeBytes: 50 * 1024 * 1024,
+              maxFileSizeBytes: 0,
               isTrialActive: false,
               trialExpired: false,
             });

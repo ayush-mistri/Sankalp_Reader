@@ -15,11 +15,6 @@ const CATEGORY_SECTIONS: {
   subtitle: string;
 }[] = [
   {
-    id: "sidebar",
-    title: "Sidebar Navigation",
-    subtitle: "Overview and Library always stay visible; toggle optional tabs below.",
-  },
-  {
     id: "dashboard",
     title: "Overview Dashboard Cards",
     subtitle: "Choose which cards and charts appear on your Overview screen.",
@@ -40,10 +35,10 @@ export function WorkspaceModeSettingsCard() {
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border)] pb-4">
         <div>
           <h2 className="font-serif text-lg font-bold text-[var(--text)] sm:text-xl">
-            Customize Sidebar &amp; Dashboard
+            Customize Dashboard &amp; Reader
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-[var(--muted)] sm:text-sm">
-            Start with the default setup and hide or show any sidebar tab, dashboard card, or reader tool anytime.
+            Start with the default setup and hide or show any dashboard card or reader tool anytime.
           </p>
         </div>
 
@@ -94,12 +89,14 @@ export function WorkspaceModeSettingsCard() {
                       className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                         enabled
                           ? "border-[var(--accent)] bg-[var(--accent)]"
-                          : "border-[var(--border)] bg-[var(--surface)]"
+                          : "border-[var(--border)] bg-[var(--border)]/80"
                       }`}
                     >
                       <span
-                        className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${
-                          enabled ? "translate-x-5" : "translate-x-1"
+                        className={`inline-block h-4 w-4 transform rounded-full shadow-sm transition-transform ${
+                          enabled
+                            ? "translate-x-5 bg-[var(--accent-fg)]"
+                            : "translate-x-1 bg-[var(--surface)]"
                         }`}
                       />
                     </button>
