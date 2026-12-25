@@ -8,11 +8,13 @@ namespace SankalpReader.Api.Infrastructure.Email;
 public sealed class SmtpEmailService : IEmailService
 {
     private readonly SmtpOptions _options;
+    private readonly EmailUsageTracker _usageTracker;
     private readonly ILogger<SmtpEmailService> _logger;
 
-    public SmtpEmailService(IOptions<SmtpOptions> options, ILogger<SmtpEmailService> logger)
+    public SmtpEmailService(IOptions<SmtpOptions> options, EmailUsageTracker usageTracker, ILogger<SmtpEmailService> logger)
     {
         _options = options.Value;
+        _usageTracker = usageTracker;
         _logger = logger;
     }
 
@@ -64,6 +66,7 @@ public sealed class SmtpEmailService : IEmailService
         try
         {
             await client.SendMailAsync(message, cancellationToken);
+            _usageTracker.RecordSent();
         }
         catch (Exception ex)
         {
@@ -116,6 +119,7 @@ public sealed class SmtpEmailService : IEmailService
         try
         {
             await client.SendMailAsync(message, cancellationToken);
+            _usageTracker.RecordSent();
         }
         catch (Exception ex)
         {

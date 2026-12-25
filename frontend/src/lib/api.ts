@@ -108,10 +108,13 @@ export async function refreshSession(): Promise<AuthResponse | null> {
   }
 
   refreshPromise = (async () => {
+    const controller = new AbortController();
+    const timer = typeof window !== "undefined" ? window.setTimeout(() => controller.abort(), 8000) : null;
     try {
       const res = await fetch("/api/auth/refresh", {
         method: "POST",
         credentials: "include",
+        signal: controller.signal,
       });
       if (!res.ok) {
         let notice: string | null = null;
@@ -133,6 +136,7 @@ export async function refreshSession(): Promise<AuthResponse | null> {
       setAuthSession(null, null, null);
       return null;
     } finally {
+      if (timer !== null) window.clearTimeout(timer);
       refreshPromise = null;
     }
   })();

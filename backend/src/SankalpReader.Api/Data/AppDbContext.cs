@@ -16,6 +16,7 @@ public sealed class AppDbContext : DbContext
     public DbSet<Book> Books => Set<Book>();
     public DbSet<Highlight> Highlights => Set<Highlight>();
     public DbSet<UserWorkspaceState> UserWorkspaceStates => Set<UserWorkspaceState>();
+    public DbSet<SupportSuggestion> SupportSuggestions => Set<SupportSuggestion>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -120,6 +121,19 @@ public sealed class AppDbContext : DbContext
                   .WithMany(u => u.Books)
                   .HasForeignKey(b => b.UserId)
                   .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<SupportSuggestion>(entity =>
+        {
+            entity.ToTable("SupportSuggestions");
+            entity.HasKey(s => s.Id);
+            entity.Property(s => s.SenderEmail).HasMaxLength(320);
+            entity.Property(s => s.SenderName).HasMaxLength(150);
+            entity.Property(s => s.Category).IsRequired().HasMaxLength(48);
+            entity.Property(s => s.Message).IsRequired().HasMaxLength(2000);
+            entity.Property(s => s.AttachmentFileName).HasMaxLength(256);
+            entity.Property(s => s.Status).IsRequired().HasMaxLength(32);
+            entity.HasIndex(s => s.CreatedAtUtc);
         });
     }
 }

@@ -160,6 +160,15 @@ try
                     Window = TimeSpan.FromMinutes(1),
                     QueueLimit = 0
                 }));
+        options.AddPolicy("refresh", httpContext =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                factory: _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 60,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                }));
     });
 
     // Application services & repositories
@@ -167,6 +176,7 @@ try
     builder.Services.AddScoped<IWorkspaceRepository, WorkspaceRepository>();
     builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
     builder.Services.AddScoped<JwtTokenService>();
+    builder.Services.AddSingleton<EmailUsageTracker>();
     var brevoOptions = builder.Configuration.GetSection(BrevoOptions.SectionName).Get<BrevoOptions>() ?? new BrevoOptions();
     var smtpOptions = builder.Configuration.GetSection(SmtpOptions.SectionName).Get<SmtpOptions>() ?? new SmtpOptions();
     if (brevoOptions.IsConfigured)
@@ -229,6 +239,27 @@ try
     });
 
     var app = builder.Build();
+
+    using (var scope = app.Services.CreateScope())
+    {
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Database.MigrateAsync();
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS "SupportSuggestions" (
+                "Id" uuid NOT NULL PRIMARY KEY,
+                "UserId" uuid NULL,
+                "SenderEmail" character varying(320) NULL,
+                "SenderName" character varying(150) NULL,
+                "Category" character varying(48) NOT NULL,
+                "Message" character varying(2000) NOT NULL,
+                "AttachmentFileName" character varying(256) NULL,
+                "AttachmentDataUrl" text NULL,
+                "Status" character varying(32) NOT NULL,
+                "CreatedAtUtc" timestamp with time zone NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS "IX_SupportSuggestions_CreatedAtUtc" ON "SupportSuggestions" ("CreatedAtUtc");
+            """);
+    }
 
     app.UseForwardedHeaders();
     app.UseMiddleware<GlobalExceptionMiddleware>();

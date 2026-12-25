@@ -9,15 +9,18 @@ public sealed class BrevoEmailService : IEmailService
 {
     private readonly HttpClient _httpClient;
     private readonly BrevoOptions _options;
+    private readonly EmailUsageTracker _usageTracker;
     private readonly ILogger<BrevoEmailService> _logger;
 
     public BrevoEmailService(
         HttpClient httpClient,
         IOptions<BrevoOptions> options,
+        EmailUsageTracker usageTracker,
         ILogger<BrevoEmailService> logger)
     {
         _httpClient = httpClient;
         _options = options.Value;
+        _usageTracker = usageTracker;
         _logger = logger;
     }
 
@@ -120,6 +123,7 @@ public sealed class BrevoEmailService : IEmailService
             _logger.LogError("Brevo API returned {StatusCode}: {Body}", (int)response.StatusCode, body);
             throw new InvalidOperationException("Failed to send verification code.");
         }
+        _usageTracker.RecordSent();
     }
 
     public async Task SendSuggestionEmailAsync(

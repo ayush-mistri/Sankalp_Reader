@@ -6,7 +6,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { UiModeToggle } from "@/components/UiModeToggle";
 import { SankalpLogo } from "@/components/SankalpLogo";
 import { AuthDialog } from "@/components/auth/AuthDialog";
-import { AdminContentInline } from "@/components/dashboard/AdminContentInline";
+import { AdminContentInline, type AdminTab } from "@/components/dashboard/AdminContentInline";
 import { BillingContentInline } from "@/components/dashboard/BillingContentInline";
 import { DashboardContent } from "@/components/dashboard/DashboardContent";
 import { DashboardSidebar, type DashboardTab } from "@/components/dashboard/DashboardSidebar";
@@ -59,6 +59,7 @@ export default function DashboardPage() {
   const { user, checked } = useAuthSession();
   const [hydratedUserId, setHydratedUserId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<DashboardTab>("home");
+  const [adminTab, setAdminTab] = useState<AdminTab>("overview");
   const [profileSection, setProfileSection] = useState<ProfileSection | null>(null);
   const [billingPlan, setBillingPlan] = useState<BillingPlanId | null>(null);
   const [readerBookId, setReaderBookId] = useState<string | null>(null);
@@ -80,7 +81,7 @@ export default function DashboardPage() {
   });
 
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id || user.isAdmin) return;
     let active = true;
     let stopAutoSync: (() => void) | null = null;
 
@@ -114,7 +115,7 @@ export default function DashboardPage() {
       active = false;
       stopAutoSync?.();
     };
-  }, [user?.id]);
+  }, [user?.id, user?.isAdmin]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -252,7 +253,7 @@ export default function DashboardPage() {
       }
     : null;
 
-  const isDashboardReady = checked && (!user?.id || hydratedUserId === user.id);
+  const isDashboardReady = checked && (!user?.id || user.isAdmin || hydratedUserId === user.id);
 
   if (!isDashboardReady) {
     return (
@@ -279,6 +280,11 @@ export default function DashboardPage() {
       <DashboardSidebar
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
+        adminTab={adminTab}
+        onSelectAdminTab={(tab) => {
+          setProfileSection(null);
+          setAdminTab(tab);
+        }}
         onOpenAuth={() => setAuthDialogMode("login")}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
@@ -288,7 +294,7 @@ export default function DashboardPage() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 md:h-full">
         {/* Top Navbar (only spans above right-side content) */}
         <header
-          className={`shadow-classic-card z-40 h-16 w-full shrink-0 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] md:static ${
+          className={`z-40 h-16 w-full shrink-0 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] md:static ${
             readerBookId ? "static" : "sticky top-2"
           }`}
         >
@@ -328,29 +334,33 @@ export default function DashboardPage() {
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setReaderBookId(null);
-                  handleSelectTab("game");
-                }}
-                aria-label="Open Word Flash game"
-                title="Word Flash"
-                aria-pressed={activeTab === "game" && !profileSection && !readerBookId}
-                className={`inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border transition-colors ${
-                  activeTab === "game" && !profileSection && !readerBookId
-                    ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
-                    : "border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--accent)]"
-                }`}
-              >
-                <Sparkles className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-              </button>
+              {!user?.isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReaderBookId(null);
+                    handleSelectTab("game");
+                  }}
+                  aria-label="Open Word Flash game"
+                  title="Word Flash"
+                  aria-pressed={activeTab === "game" && !profileSection && !readerBookId}
+                  className={`inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border transition-colors ${
+                    activeTab === "game" && !profileSection && !readerBookId
+                      ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
+                      : "border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--accent)]"
+                  }`}
+                >
+                  <Sparkles className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                </button>
+              )}
               <UiModeToggle />
-              <ProfileMenu
-                activeSection={profileSection}
-                onSelectSection={handleSelectProfileSection}
-                onOpenAuth={() => setAuthDialogMode("login")}
-              />
+              {!user?.isAdmin && (
+                <ProfileMenu
+                  activeSection={profileSection}
+                  onSelectSection={handleSelectProfileSection}
+                  onOpenAuth={() => setAuthDialogMode("login")}
+                />
+              )}
             </div>
           </div>
         </header>
@@ -358,7 +368,7 @@ export default function DashboardPage() {
         {/* Right Content Panel */}
         <section
           data-reader-scroll-root
-          className={`shadow-classic-card flex flex-1 min-h-0 min-w-0 flex-col rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] ${
+          className={`flex flex-1 min-h-0 min-w-0 flex-col rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] ${
             readerBookId ? "overflow-hidden" : "overflow-x-clip md:overflow-y-auto md:overscroll-contain"
           }`}
         >
@@ -435,12 +445,19 @@ export default function DashboardPage() {
                 />
               )}
               {profileSection === "help" && <HelpContentInline />}
-              {profileSection === "admin" && user?.isAdmin && <AdminContentInline />}
+              {profileSection === "admin" && user?.isAdmin && <AdminContentInline activeTab={adminTab} />}
               {profileSection === "admin" && !user?.isAdmin && (
                 <div className="shadow-classic-card rounded-[16px] border border-[var(--danger-border)] bg-[var(--danger-bg)] p-6 text-sm text-[var(--danger-text)]">
                   Admin Overview is restricted to the administrator account.
                 </div>
               )}
+            </div>
+          ) : user?.isAdmin ? (
+            <div
+              key={`admin-${adminTab}`}
+              className="panel-enter w-full px-3.5 py-4 sm:px-7 sm:py-7 lg:px-9 lg:py-8"
+            >
+              <AdminContentInline activeTab={adminTab} />
             </div>
           ) : (
             <div

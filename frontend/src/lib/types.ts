@@ -27,12 +27,62 @@ export interface AdminOverviewResponse {
   trashedBooks: number;
   totalStorageBytes: number;
   paymentOrdersCount: number;
+  paidOrdersCount: number;
+  totalRevenueInr: number;
+  estimatedGatewayFeeInr: number;
+  netEarningsInr: number;
+  suggestionsCount: number;
+  newSuggestionsCount: number;
   databaseMode: string;
   databaseConnected: boolean;
+  databaseSizeBytes: number;
+  databaseLimitBytes: number;
   storageMode: string;
+  storageLimitBytes: number;
   emailConfigured: boolean;
+  emailProvider: string;
+  emailsSentToday: number;
+  emailDailyLimit: number;
   googleOAuthConfigured: boolean;
   checkedAtUtc: string;
+}
+
+export interface AdminUserDto {
+  id: string;
+  fullName: string;
+  email: string;
+  plan: string;
+  isEmailVerified: boolean;
+  booksCount: number;
+  usedStorageBytes: number;
+  createdAtUtc: string;
+  lastLoginAtUtc?: string | null;
+}
+
+export interface AdminOrderDto {
+  id: string;
+  payerEmail: string;
+  plan: string;
+  currency: string;
+  amountInr: number;
+  amountUsdCents: number;
+  status: string;
+  gatewayOrderId?: string | null;
+  gatewayPaymentId?: string | null;
+  paidAtUtc?: string | null;
+  createdAtUtc: string;
+}
+
+export interface AdminSuggestionDto {
+  id: string;
+  senderName?: string | null;
+  senderEmail?: string | null;
+  category: string;
+  message: string;
+  attachmentFileName?: string | null;
+  attachmentDataUrl?: string | null;
+  status: "New" | "Reviewed" | "Resolved" | string;
+  createdAtUtc: string;
 }
 
 export interface HealthStatusResponse {

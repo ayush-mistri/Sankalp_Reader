@@ -9,15 +9,18 @@ public sealed class ResendEmailService : IEmailService
 {
     private readonly HttpClient _httpClient;
     private readonly ResendOptions _options;
+    private readonly EmailUsageTracker _usageTracker;
     private readonly ILogger<ResendEmailService> _logger;
 
     public ResendEmailService(
         HttpClient httpClient,
         IOptions<ResendOptions> options,
+        EmailUsageTracker usageTracker,
         ILogger<ResendEmailService> logger)
     {
         _httpClient = httpClient;
         _options = options.Value;
+        _usageTracker = usageTracker;
         _logger = logger;
     }
 
@@ -111,6 +114,7 @@ public sealed class ResendEmailService : IEmailService
             _logger.LogError("Resend API returned {StatusCode}: {Body}", (int)response.StatusCode, body);
             throw new InvalidOperationException("Failed to send verification code.");
         }
+        _usageTracker.RecordSent();
     }
 
     public async Task SendSuggestionEmailAsync(

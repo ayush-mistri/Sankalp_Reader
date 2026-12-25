@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using SankalpReader.Api.Infrastructure.Email;
+using SankalpReader.Api.Infrastructure.Persistence;
+using SankalpReader.Api.Infrastructure.Persistence.Entities;
 
 namespace SankalpReader.Api.Controllers;
 
@@ -29,11 +31,11 @@ public sealed class SupportController : ControllerBase
         "image/gif"
     };
 
-    private readonly IEmailService _emailService;
+    private readonly AppDbContext _db;
 
-    public SupportController(IEmailService emailService)
+    public SupportController(AppDbContext db)
     {
-        _emailService = emailService;
+        _db = db;
     }
 
     [AllowAnonymous]
@@ -105,15 +107,28 @@ public sealed class SupportController : ControllerBase
         var senderEmail = string.IsNullOrWhiteSpace(request.Email) ? claimEmail : request.Email.Trim();
         var senderName = string.IsNullOrWhiteSpace(request.Name) ? claimName : request.Name.Trim();
 
-        await _emailService.SendSuggestionEmailAsync(
-            senderEmail,
-            senderName,
-            category,
-            message,
-            attachment,
-            cancellationToken);
+        var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        Guid? parsedUserId = Guid.TryParse(userIdClaim, out var uid) ? uid : null;
 
-        return Ok(new { ok = true, message = "Thank you! Your suggestion has been sent." });
+        var suggestionEntity = new SupportSuggestion
+        {
+            Id = Guid.NewGuid(),
+            UserId = parsedUserId,
+            SenderEmail = senderEmail,
+            SenderName = senderName,
+            Category = category,
+            Message = message,
+            AttachmentFileName = attachment?.FileName,
+            AttachmentDataUrl = attachment is not null
+                ? $"data:{attachment.ContentType};base64,{Convert.ToBase64String(attachment.Content)}"
+                : null,
+            Status = "New",
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        };
+        _db.SupportSuggestions.Add(suggestionEntity);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Ok(new { ok = true, message = "Thank you! Your suggestion has been saved." });
     }
 }
 

@@ -56,6 +56,7 @@ function formatStatus(status: string): string {
 
 function formatPlanLabel(plan: string): string {
   const p = plan.trim().toLowerCase();
+  if (p === "admin_grant") return "Admin Grant (Premium)";
   if (p === "six_month" || p === "6_month") return "6-Month Pass";
   if (p === "monthly") return "Monthly";
   if (p === "premium") return "Premium";
