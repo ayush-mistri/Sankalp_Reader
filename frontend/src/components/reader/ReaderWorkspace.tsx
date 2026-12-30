@@ -121,7 +121,7 @@ export function ReaderWorkspace({
     { title: "Ch 2 · Habits & Systems", paragraphIndex: Math.min(1, initialParagraphs.length - 1) },
     { title: "Ch 3 · Retention", paragraphIndex: Math.min(2, initialParagraphs.length - 1) },
   ]);
-  const [loadingBook, setLoadingBook] = useState(bookId.startsWith("local-"));
+  const [loadingBook, setLoadingBook] = useState(!bookId.startsWith("demo-"));
 
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [pdfMode, setPdfMode] = useState<"canvas" | "text">("canvas");
@@ -2057,8 +2057,14 @@ export function ReaderWorkspace({
             </div>
 
             {loadingBook ? (
-              <div className="mt-8 space-y-3 rounded-[12px] border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--muted)]">
-                Opening book from your private vault...
+              <div className="mt-8 flex flex-col items-center justify-center gap-3 rounded-[14px] border border-dashed border-[var(--border)] bg-[var(--surface)] p-10 text-center text-sm text-[var(--muted)]">
+                <span
+                  aria-hidden="true"
+                  className="h-6 w-6 animate-spin rounded-full border-2 border-[var(--border)] border-t-[var(--accent)]"
+                />
+                <span className="font-medium text-[var(--text)]">
+                  Loading book from your private vault...
+                </span>
               </div>
             ) : pdfUrl ? (
               <div

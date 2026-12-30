@@ -162,6 +162,41 @@ export default function DashboardPage() {
     return () => window.clearTimeout(timer);
   }, []);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!window.history.state?.srNav) {
+      window.history.replaceState(
+        {
+          srNav: {
+            tab: "home" as DashboardTab,
+            profileSection: null as ProfileSection | null,
+            readerBookId: null as string | null,
+          },
+        },
+        "",
+        window.location.href
+      );
+    }
+
+    function onPopState(e: PopStateEvent) {
+      const target = e.state?.srNav as DashboardNavEntry | undefined;
+      if (target) {
+        setActiveTab(target.tab);
+        setProfileSection(target.profileSection);
+        setReaderBookId(target.readerBookId);
+        setNavHistory((prev) => (prev.length > 0 ? prev.slice(0, -1) : prev));
+        return;
+      }
+      setActiveTab("home");
+      setProfileSection(null);
+      setReaderBookId(null);
+      setNavHistory([]);
+    }
+
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
   function pushHistoryIfChanged(next: DashboardNavEntry) {
     if (
       next.tab === activeTab &&
@@ -169,6 +204,13 @@ export default function DashboardPage() {
       next.readerBookId === readerBookId
     ) {
       return;
+    }
+    if (typeof window !== "undefined") {
+      window.history.pushState(
+        { srNav: next },
+        "",
+        `${window.location.pathname}${window.location.search}`
+      );
     }
     setNavHistory((prev) => {
       const current: DashboardNavEntry = {
@@ -212,12 +254,8 @@ export default function DashboardPage() {
   }
 
   function handleGoBack() {
-    if (navHistory.length > 0) {
-      const prevEntry = navHistory[navHistory.length - 1];
-      setNavHistory((prev) => prev.slice(0, -1));
-      setActiveTab(prevEntry.tab);
-      setProfileSection(prevEntry.profileSection);
-      setReaderBookId(prevEntry.readerBookId);
+    if (navHistory.length > 0 && typeof window !== "undefined") {
+      window.history.back();
       return;
     }
     if (readerBookId) {

@@ -88,13 +88,13 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#101512",
+  themeColor: "#17221c",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var m=localStorage.getItem('sankalp-ui-mode');if(m==='light'||m==='dark'){document.documentElement.setAttribute('data-ui-mode',m);}var t=localStorage.getItem('sankalp-ui-typography-v1');if(t){var p=JSON.parse(t);if(p&&p.font&&p.font!=='classic'){document.documentElement.setAttribute('data-ui-font',p.font);}}if(window.location.pathname==='/'&&localStorage.getItem('sankalp-has-session')==='1'&&sessionStorage.getItem('sr_initial_redirect_done')!=='1'){document.documentElement.setAttribute('data-pending-auth-redirect','1');}}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var m=localStorage.getItem('sankalp-ui-mode');if(m==='light'||m==='dark'){document.documentElement.setAttribute('data-ui-mode',m);var mc=document.querySelector('meta[name="theme-color"]');if(mc){mc.setAttribute('content',m==='light'?'#fffdf9':'#17221c');}}var t=localStorage.getItem('sankalp-ui-typography-v1');if(t){var p=JSON.parse(t);if(p&&p.font&&p.font!=='classic'){document.documentElement.setAttribute('data-ui-font',p.font);}}if(window.location.pathname==='/'&&localStorage.getItem('sankalp-has-session')==='1'&&sessionStorage.getItem('sr_initial_redirect_done')!=='1'){document.documentElement.setAttribute('data-pending-auth-redirect','1');}}catch(e){}})();`;
 const SW_REGISTER_SCRIPT = `if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){});});}`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

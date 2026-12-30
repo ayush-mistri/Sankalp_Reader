@@ -33,6 +33,10 @@ export function setUiMode(mode: UiMode) {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(STORAGE_KEY, mode);
   document.documentElement.setAttribute("data-ui-mode", mode);
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) {
+    themeMeta.setAttribute("content", mode === "light" ? "#fffdf9" : "#17221c");
+  }
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 

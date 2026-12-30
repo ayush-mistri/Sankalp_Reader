@@ -862,10 +862,10 @@ export function AdminContentInline({ activeTab = "overview" }: { activeTab?: Adm
 
       {/* Tab 4: User Suggestions & Bug Reports */}
       {activeTab === "suggestions" && (
-        <section className="space-y-4">
+        <section className="min-w-0 space-y-4">
           <div className="shadow-classic-card flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center rounded-full border border-[var(--border)] bg-[var(--surface-2)] p-0.5 text-[11px] font-semibold">
+              <div className="flex flex-wrap items-center rounded-full border border-[var(--border)] bg-[var(--surface-2)] p-0.5 text-[11px] font-semibold">
                 {(["all", "New", "Reviewed", "Resolved"] as const).map((statusOpt) => (
                   <button
                     key={statusOpt}
@@ -932,11 +932,11 @@ export function AdminContentInline({ activeTab = "overview" }: { activeTab?: Adm
                 return (
                   <article
                     key={s.id}
-                    className="shadow-classic-card flex flex-col justify-between gap-2.5 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-4"
+                    className="shadow-classic-card flex min-w-0 flex-col justify-between gap-2.5 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-4"
                   >
-                    <div className="space-y-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
+                    <div className="min-w-0 space-y-2">
+                      <div className="flex items-start justify-between gap-2 min-w-0">
+                        <div className="flex flex-1 items-center gap-2 min-w-0">
                           <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-2)] font-serif text-xs font-bold text-[var(--accent)]">
                             {initial}
                           </span>
@@ -974,7 +974,7 @@ export function AdminContentInline({ activeTab = "overview" }: { activeTab?: Adm
                         </span>
                       </div>
 
-                      <p className="line-clamp-4 whitespace-pre-wrap rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)]/65 px-3 py-2 text-xs leading-relaxed text-[var(--text)]">
+                      <p className="line-clamp-4 break-words whitespace-pre-wrap rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)]/65 px-3 py-2 text-xs leading-relaxed text-[var(--text)]">
                         {s.message}
                       </p>
                     </div>
