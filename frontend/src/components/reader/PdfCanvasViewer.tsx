@@ -287,7 +287,7 @@ function PdfScrollPage({
     <div
       ref={hostRef}
       data-pdf-scroll-page={pageNum}
-      className="relative flex flex-col items-center scroll-mt-4"
+      className="relative flex w-full max-w-full flex-col items-center scroll-mt-4"
     >
       <div
         ref={pageWrapRef}
@@ -349,7 +349,14 @@ export function PdfCanvasViewer({
     dir: "next",
     moved: false,
   });
-  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 820, h: 680 });
+  const [stageSize, setStageSize] = useState<{ w: number; h: number }>(() =>
+    typeof window !== "undefined"
+      ? {
+          w: Math.min(820, Math.max(260, window.innerWidth - 32)),
+          h: Math.max(360, window.innerHeight - 180),
+        }
+      : { w: 360, h: 600 }
+  );
   const [pageDims, setPageDims] = useState<{ width: number; height: number } | null>(null);
   const [renderedKey, setRenderedKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -439,10 +446,10 @@ export function PdfCanvasViewer({
   const computedFitScale =
     layoutMode === "slides"
       ? Math.min(
-          Math.max(220, stageSize.w - 28) / baseW,
-          Math.max(240, stageSize.h - 24) / baseH
+          Math.max(160, stageSize.w - 16) / baseW,
+          Math.max(200, stageSize.h - 24) / baseH
         )
-      : Math.min(Math.max(260, stageSize.w - 36), 900) / baseW;
+      : Math.min(Math.max(160, stageSize.w - 16), 900) / baseW;
 
   const effectiveScale = Math.max(
     0.35,
@@ -469,8 +476,8 @@ export function PdfCanvasViewer({
         );
 
         const fit = Math.min(
-          Math.max(220, stageSize.w - 28) / baseVp.width,
-          Math.max(240, stageSize.h - 24) / baseVp.height
+          Math.max(160, stageSize.w - 16) / baseVp.width,
+          Math.max(200, stageSize.h - 24) / baseVp.height
         );
         const renderScale = Math.max(0.35, Math.min(2.6, fit));
 
@@ -619,8 +626,8 @@ export function PdfCanvasViewer({
     <div
       className={
         layoutMode === "slides"
-          ? "flex min-h-0 flex-1 flex-col items-center gap-2"
-          : "flex flex-col items-center gap-3"
+          ? "flex min-h-0 w-full min-w-0 flex-1 flex-col items-center gap-2"
+          : "flex w-full min-w-0 flex-col items-center gap-3"
       }
     >
       {error ? (
@@ -678,7 +685,7 @@ export function PdfCanvasViewer({
               else if (dx > 0 && safePage > 1) goToPage(safePage - 1);
             }
           }}
-          className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-auto"
+          className="relative flex min-h-0 w-full min-w-0 flex-1 items-center justify-center overflow-x-hidden overflow-y-auto"
         >
           {isRenderingPage && (
             <div className="absolute inset-0 z-10 flex items-center justify-center bg-[var(--surface)]/75 text-xs font-medium text-[var(--muted)]">
@@ -689,9 +696,9 @@ export function PdfCanvasViewer({
             key={safePage}
             ref={slideWrapRef}
             data-pdf-page={safePage}
-            className={`relative ${slideClass}`}
+            className={`relative max-w-full overflow-hidden ${slideClass}`}
           >
-            <canvas ref={canvasRef} className="block rounded-[4px] bg-white shadow-sm" />
+            <canvas ref={canvasRef} className="block h-auto max-w-full rounded-[4px] bg-white shadow-sm" />
             <PdfHighlightOverlay
               highlights={highlights}
               pageNum={safePage}

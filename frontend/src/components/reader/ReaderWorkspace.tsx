@@ -1928,12 +1928,12 @@ export function ReaderWorkspace({
             isPdfCanvasSlides
               ? "overflow-hidden px-3.5 pt-3 pb-2.5 sm:pl-8 sm:pr-24 lg:pr-28 sm:py-4"
               : isTextSlidesActive
-                ? "overflow-y-auto px-3.5 pt-3 pb-3 sm:pl-8 sm:pr-24 lg:pr-28 sm:py-5"
-                : "overflow-y-auto px-3.5 py-4 sm:pl-8 sm:pr-24 lg:pr-28 sm:py-6"
+                ? "overflow-x-hidden overflow-y-auto px-3.5 pt-3 pb-3 sm:pl-8 sm:pr-24 lg:pr-28 sm:py-5"
+                : "overflow-x-hidden overflow-y-auto px-3.5 py-4 sm:pl-8 sm:pr-24 lg:pr-28 sm:py-6"
           }`}
         >
           <div
-            className="mx-auto flex w-full min-h-full flex-1 flex-col"
+            className="mx-auto flex w-full min-w-0 min-h-full flex-1 flex-col"
             style={{ maxWidth: pdfUrl && pdfMode === "canvas" ? "100%" : "74ch" }}
           >
             <div
@@ -2159,7 +2159,9 @@ export function ReaderWorkspace({
             ) : pdfUrl ? (
               <div
                 className={
-                  isPdfCanvasSlides ? "mt-2.5 flex min-h-0 flex-1 flex-col" : "mt-5"
+                  isPdfCanvasSlides
+                    ? "mt-2.5 flex min-h-0 w-full min-w-0 flex-1 flex-col"
+                    : "mt-5 w-full min-w-0"
                 }
               >
                 <PdfCanvasViewer
