@@ -79,6 +79,17 @@ export function setAuthSession(
   currentUser = user;
   authChecked = true;
   sessionNotice = token ? null : notice;
+  if (typeof window !== "undefined") {
+    try {
+      if (token && user) {
+        window.localStorage.setItem("sankalp-has-session", "1");
+      } else {
+        window.localStorage.removeItem("sankalp-has-session");
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
   emitAuthChange();
 }
 

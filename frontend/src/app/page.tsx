@@ -12,20 +12,22 @@ import { Shelf } from "@/components/landing/Shelf";
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--text)]">
+    <>
       <LandingAuthRedirect />
-      <ScrollRevealObserver />
-      <Navbar />
-      <main className="flex-1">
-        <Hero />
-        <Features />
-        <HowItWorks />
-        <Shelf />
-        <Pricing />
-        <Faq />
-        <FinalCta />
-      </main>
-      <Footer />
-    </div>
+      <div className="landing-page-shell min-h-screen flex flex-col bg-[var(--bg)] text-[var(--text)]">
+        <ScrollRevealObserver />
+        <Navbar />
+        <main className="flex-1">
+          <Hero />
+          <Features />
+          <HowItWorks />
+          <Shelf />
+          <Pricing />
+          <Faq />
+          <FinalCta />
+        </main>
+        <Footer />
+      </div>
+    </>
   );
 }

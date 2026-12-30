@@ -94,7 +94,7 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var m=localStorage.getItem('sankalp-ui-mode');if(m==='light'||m==='dark'){document.documentElement.setAttribute('data-ui-mode',m);}var t=localStorage.getItem('sankalp-ui-typography-v1');if(t){var p=JSON.parse(t);if(p&&p.font&&p.font!=='classic'){document.documentElement.setAttribute('data-ui-font',p.font);}}}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var m=localStorage.getItem('sankalp-ui-mode');if(m==='light'||m==='dark'){document.documentElement.setAttribute('data-ui-mode',m);}var t=localStorage.getItem('sankalp-ui-typography-v1');if(t){var p=JSON.parse(t);if(p&&p.font&&p.font!=='classic'){document.documentElement.setAttribute('data-ui-font',p.font);}}if(window.location.pathname==='/'&&localStorage.getItem('sankalp-has-session')==='1'&&sessionStorage.getItem('sr_initial_redirect_done')!=='1'){document.documentElement.setAttribute('data-pending-auth-redirect','1');}}catch(e){}})();`;
 const SW_REGISTER_SCRIPT = `if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){});});}`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

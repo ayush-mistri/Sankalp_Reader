@@ -523,4 +523,8 @@ dialog::backdrop {
   backdrop-filter: blur(3px);
 }
 
+html[data-pending-auth-redirect="1"] .landing-page-shell {
+  display: none;
+}
+
 
