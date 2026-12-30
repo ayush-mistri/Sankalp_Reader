@@ -548,6 +548,7 @@ html[data-pending-auth-redirect="1"] .landing-page-shell {
 
 .pdf-text-layer :is(span, br) {
   color: transparent;
+  -webkit-text-fill-color: transparent;
   position: absolute;
   white-space: pre;
   cursor: text;
@@ -571,6 +572,13 @@ html[data-pending-auth-redirect="1"] .landing-page-shell {
 }
 
 .pdf-text-layer ::selection {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  background: rgba(212, 163, 89, 0.38);
+}
+
+.pdf-text-layer ::-moz-selection {
+  color: transparent;
   background: rgba(212, 163, 89, 0.38);
 }
 

@@ -123,6 +123,8 @@ async function renderTextLayerOverlay(
 ) {
   if (!container) return;
   container.replaceChildren();
+  container.style.width = `${Math.floor(viewport.width)}px`;
+  container.style.height = `${Math.floor(viewport.height)}px`;
   container.style.setProperty("--scale-factor", String(viewport.scale));
   container.style.setProperty("--total-scale-factor", String(viewport.scale));
   const textLayer = new TextLayer({
