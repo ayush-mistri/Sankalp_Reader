@@ -36,7 +36,7 @@ public sealed class DevR2Controller : ControllerBase
         [FromQuery] string sig,
         CancellationToken cancellationToken)
     {
-        if (!_env.IsDevelopment() || _r2Options.IsConfigured)
+        if (_r2Options.IsConfigured)
         {
             return NotFound();
         }
@@ -66,7 +66,7 @@ public sealed class DevR2Controller : ControllerBase
         [FromQuery] string sig,
         [FromQuery] string? filename)
     {
-        if (!_env.IsDevelopment() || _r2Options.IsConfigured)
+        if (_r2Options.IsConfigured)
         {
             return NotFound();
         }
