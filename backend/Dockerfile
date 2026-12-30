@@ -11,10 +11,8 @@ RUN dotnet publish src/SankalpReader.Api/SankalpReader.Api.csproj -c Release -o 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
-RUN adduser --disabled-password --gecos "" appuser && chown -R appuser /app
-USER appuser
-
-COPY --from=build /app/publish .
+COPY --from=build --chown=$APP_UID:$APP_UID /app/publish .
+USER $APP_UID
 
 ENV ASPNETCORE_ENVIRONMENT=Production
 ENV PORT=8080
