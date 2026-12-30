@@ -12,17 +12,7 @@ interface PdfCanvasViewerProps {
   layoutMode?: "slides" | "scroll";
   onPageChange?: (page: number, totalPages: number) => void;
   highlights?: ReaderHighlight[];
-  highlighterOn?: boolean;
   eraserOn?: boolean;
-  activeInk?: InkType;
-  activeColorHex?: string;
-  onCreateHighlight?: (
-    pageNum: number,
-    text: string,
-    ink: InkType,
-    colorHex?: string,
-    rects?: PdfHighlightRect[]
-  ) => void;
   onRemoveHighlight?: (id: string) => void;
 }
 
@@ -73,36 +63,42 @@ function mergeLineRects(rawRects: DOMRect[], wrapperRect: DOMRect): PdfHighlight
   }));
 }
 
-function capturePdfSelection(
+export function capturePdfSelection(
   wrapperEl: HTMLElement | null,
   pageNum: number,
-  highlighterOn: boolean,
   activeInk: InkType,
   activeColorHex: string | undefined,
-  onCreateHighlight?: PdfCanvasViewerProps["onCreateHighlight"]
-) {
-  if (!highlighterOn || !onCreateHighlight || !wrapperEl || typeof window === "undefined") return;
+  onCreateHighlight?: (
+    pageNum: number,
+    text: string,
+    ink: InkType,
+    colorHex?: string,
+    rects?: PdfHighlightRect[]
+  ) => void
+): boolean {
+  if (!onCreateHighlight || !wrapperEl || typeof window === "undefined") return false;
   const sel = window.getSelection();
-  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return false;
 
   const text = sel.toString().trim();
-  if (!text) return;
+  if (!text) return false;
 
   const range = sel.getRangeAt(0);
-  if (!wrapperEl.contains(range.commonAncestorContainer)) return;
+  if (!wrapperEl.contains(range.commonAncestorContainer)) return false;
 
   const wrapperRect = wrapperEl.getBoundingClientRect();
-  if (wrapperRect.width <= 0 || wrapperRect.height <= 0) return;
+  if (wrapperRect.width <= 0 || wrapperRect.height <= 0) return false;
 
   const rawRects = Array.from(range.getClientRects()).filter(
     (r) => r.width > 1 && r.height > 1 && r.height < wrapperRect.height * 0.5
   );
-  if (rawRects.length === 0) return;
+  if (rawRects.length === 0) return false;
 
   const normalized = mergeLineRects(rawRects, wrapperRect);
 
   onCreateHighlight(pageNum, text, activeInk, activeColorHex, normalized);
   sel.removeAllRanges();
+  return true;
 }
 
 function PdfHighlightOverlay({
@@ -194,11 +190,7 @@ interface PdfScrollPageProps {
   aspectRatio: number;
   onVisible: (pageNum: number) => void;
   highlights: ReaderHighlight[];
-  highlighterOn: boolean;
   eraserOn: boolean;
-  activeInk: InkType;
-  activeColorHex?: string;
-  onCreateHighlight?: PdfCanvasViewerProps["onCreateHighlight"];
   onRemoveHighlight?: (id: string) => void;
 }
 
@@ -209,11 +201,7 @@ function PdfScrollPage({
   aspectRatio,
   onVisible,
   highlights,
-  highlighterOn,
   eraserOn,
-  activeInk,
-  activeColorHex,
-  onCreateHighlight,
   onRemoveHighlight,
 }: PdfScrollPageProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -303,30 +291,7 @@ function PdfScrollPage({
     >
       <div
         ref={pageWrapRef}
-        onMouseUp={() =>
-          capturePdfSelection(
-            pageWrapRef.current,
-            pageNum,
-            highlighterOn,
-            activeInk,
-            activeColorHex,
-            onCreateHighlight
-          )
-        }
-        onTouchEnd={() =>
-          window.setTimeout(
-            () =>
-              capturePdfSelection(
-                pageWrapRef.current,
-                pageNum,
-                highlighterOn,
-                activeInk,
-                activeColorHex,
-                onCreateHighlight
-              ),
-            120
-          )
-        }
+        data-pdf-page={pageNum}
         className="relative overflow-hidden rounded-[6px] border border-[var(--border)] bg-white shadow-[var(--shadow-paper)]"
         style={{
           width: `${size?.w ?? fallbackW}px`,
@@ -357,11 +322,7 @@ export function PdfCanvasViewer({
   layoutMode = "slides",
   onPageChange,
   highlights = [],
-  highlighterOn = false,
   eraserOn = false,
-  activeInk = "idea",
-  activeColorHex,
-  onCreateHighlight,
   onRemoveHighlight,
 }: PdfCanvasViewerProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -685,11 +646,7 @@ export function PdfCanvasViewer({
                 aspectRatio={baseH / Math.max(1, baseW)}
                 onVisible={handleScrollVisible}
                 highlights={highlights}
-                highlighterOn={highlighterOn}
                 eraserOn={eraserOn}
-                activeInk={activeInk}
-                activeColorHex={activeColorHex}
-                onCreateHighlight={onCreateHighlight}
                 onRemoveHighlight={onRemoveHighlight}
               />
             ))
@@ -731,30 +688,7 @@ export function PdfCanvasViewer({
           <div
             key={safePage}
             ref={slideWrapRef}
-            onMouseUp={() =>
-              capturePdfSelection(
-                slideWrapRef.current,
-                safePage,
-                highlighterOn,
-                activeInk,
-                activeColorHex,
-                onCreateHighlight
-              )
-            }
-            onTouchEnd={() =>
-              window.setTimeout(
-                () =>
-                  capturePdfSelection(
-                    slideWrapRef.current,
-                    safePage,
-                    highlighterOn,
-                    activeInk,
-                    activeColorHex,
-                    onCreateHighlight
-                  ),
-                120
-              )
-            }
+            data-pdf-page={safePage}
             className={`relative ${slideClass}`}
           >
             <canvas ref={canvasRef} className="block rounded-[4px] bg-white shadow-sm" />

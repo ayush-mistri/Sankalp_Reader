@@ -30,7 +30,7 @@ import {
   X,
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PdfCanvasViewer } from "@/components/reader/PdfCanvasViewer";
+import { capturePdfSelection, PdfCanvasViewer } from "@/components/reader/PdfCanvasViewer";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { apiFetch, ensureAuthSession } from "@/lib/api";
 import { parseEpubBlob } from "@/lib/epubParser";
@@ -105,7 +105,7 @@ export function ReaderWorkspace({
     "toc" | "search" | "notes" | "speech" | "font" | null
   >(null);
   const [readerFontSize, setReaderFontSize] = useState(16);
-  const [highlighterOn, setHighlighterOn] = useState(false);
+  const [selectionAnchor, setSelectionAnchor] = useState<{ top: number; left: number } | null>(null);
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [ribbonMenuOpen, setRibbonMenuOpen] = useState(false);
   const [selectedInk, setSelectedInk] = useState<InkType>("idea");
@@ -153,7 +153,6 @@ export function ReaderWorkspace({
   const furthestScrollParaRef = useRef<number>(0);
   const { prefs: workspacePrefs } = useWorkspacePrefs();
   const allowMarginNotes = workspacePrefs.features.highlightsNotes;
-  const effectiveHighlighterOn = highlighterOn;
 
   const flushActiveSeconds = useCallback((): number => {
     if (typeof window === "undefined" || typeof document === "undefined") return 0;
@@ -795,44 +794,129 @@ export function ReaderWorkspace({
     setSelectedColorHex(hex);
     setSelectedColorLabel(label);
     setSelectedInk(ink);
-    setHighlighterOn(true);
     setEraserOn(false);
     if (closeAfter) {
       setColorPickerOpen(false);
     }
-    showBriefToast(`${label} highlighter active`);
-  }
-
-  function handleHighlighterClick() {
-    const next = !highlighterOn;
-    setHighlighterOn(next);
-    if (next) setEraserOn(false);
-    if (!next) {
-      setColorPickerOpen(false);
-      showBriefToast("Highlighter turned off");
-      return;
-    }
-    showBriefToast(`Highlighter ON (${selectedColorLabel})`);
+    showBriefToast(`${label} color active`);
   }
 
   function handleEraserClick() {
     const next = !eraserOn;
     setEraserOn(next);
     if (next) {
-      setHighlighterOn(false);
       setColorPickerOpen(false);
+      setSelectionAnchor(null);
     }
     showBriefToast(next ? "Eraser ON — click any highlight to remove" : "Eraser turned off");
   }
 
-  function handleTextSelection(paragraphIndex: number) {
-    if (eraserOn || !effectiveHighlighterOn) return;
-    const sel = window.getSelection()?.toString().trim();
-    if (!sel || sel.length < 2) return;
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    const syncSelection = () => {
+      if (eraserOn) {
+        setSelectionAnchor(null);
+        return;
+      }
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+        setSelectionAnchor(null);
+        return;
+      }
+      const text = sel.toString().trim();
+      if (text.length < 2) {
+        setSelectionAnchor(null);
+        return;
+      }
+      const range = sel.getRangeAt(0);
+      const startNode = range.startContainer;
+      const startEl =
+        startNode.nodeType === Node.ELEMENT_NODE
+          ? (startNode as HTMLElement)
+          : startNode.parentElement;
+      const insideReader = Boolean(
+        startEl?.closest("[data-pdf-page]") || startEl?.closest("[data-para-idx]")
+      );
+      if (!insideReader) {
+        setSelectionAnchor(null);
+        return;
+      }
+      const rect = range.getBoundingClientRect();
+      if (rect.width <= 0 && rect.height <= 0) {
+        setSelectionAnchor(null);
+        return;
+      }
+      const centerX = Math.min(
+        Math.max(56, rect.left + rect.width / 2),
+        window.innerWidth - 56
+      );
+      const showBelow = rect.bottom + 54 < window.innerHeight;
+      const topY = showBelow ? rect.bottom + 10 : Math.max(12, rect.top - 46);
+      setSelectionAnchor({ top: topY, left: centerX });
+    };
+    document.addEventListener("selectionchange", syncSelection);
+    window.addEventListener("scroll", syncSelection, true);
+    window.addEventListener("resize", syncSelection);
+    return () => {
+      document.removeEventListener("selectionchange", syncSelection);
+      window.removeEventListener("scroll", syncSelection, true);
+      window.removeEventListener("resize", syncSelection);
+    };
+  }, [eraserOn]);
 
-    saveHighlightItem(paragraphIndex, sel, selectedInk, false, undefined, selectedColorHex);
-    window.getSelection()?.removeAllRanges();
-    showBriefToast(`Highlighted in ${selectedColorLabel}`);
+  function handleApplySelectionHighlight() {
+    if (typeof window === "undefined" || eraserOn) return;
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+      setSelectionAnchor(null);
+      return;
+    }
+    const text = sel.toString().trim();
+    if (text.length < 2) {
+      setSelectionAnchor(null);
+      return;
+    }
+
+    const ink = selectedInk;
+    const hex = selectedColorHex;
+    const label = selectedColorLabel;
+
+    const range = sel.getRangeAt(0);
+    const startNode = range.startContainer;
+    const startEl =
+      startNode.nodeType === Node.ELEMENT_NODE
+        ? (startNode as HTMLElement)
+        : startNode.parentElement;
+
+    const pdfPageEl = startEl?.closest<HTMLElement>("[data-pdf-page]");
+    if (pdfPageEl) {
+      const pageNum = Number.parseInt(pdfPageEl.dataset.pdfPage ?? "", 10);
+      if (!Number.isNaN(pageNum)) {
+        const captured = capturePdfSelection(
+          pdfPageEl,
+          pageNum,
+          ink,
+          hex,
+          (pNum, capturedText, usedInk, colorHex, rects) => {
+            saveHighlightItem(pNum, capturedText, usedInk, false, undefined, colorHex, rects);
+            showBriefToast(`Highlighted in ${label}`);
+          }
+        );
+        if (captured) setSelectionAnchor(null);
+      }
+      return;
+    }
+
+    const paraEl = startEl?.closest<HTMLElement>("[data-para-idx]");
+    if (paraEl) {
+      const paraIdx = Number.parseInt(paraEl.dataset.paraIdx ?? "", 10);
+      if (!Number.isNaN(paraIdx)) {
+        saveHighlightItem(paraIdx, text, ink, false, undefined, hex);
+        sel.removeAllRanges();
+        setSelectionAnchor(null);
+        showBriefToast(`Highlighted in ${label}`);
+      }
+    }
   }
 
   const chapterStartIndices = useMemo(
@@ -2085,14 +2169,7 @@ export function ReaderWorkspace({
                   layoutMode={readingLayout}
                   onPageChange={handlePdfPageChange}
                   highlights={highlights}
-                  highlighterOn={highlighterOn}
                   eraserOn={eraserOn}
-                  activeInk={selectedInk}
-                  activeColorHex={selectedColorHex}
-                  onCreateHighlight={(pageNum, text, ink, colorHex, rects) => {
-                    saveHighlightItem(pageNum, text, ink, false, undefined, colorHex, rects);
-                    showBriefToast(`Highlighted with ${selectedColorLabel}`);
-                  }}
                   onRemoveHighlight={removeHighlight}
                 />
               </div>
@@ -2162,9 +2239,7 @@ export function ReaderWorkspace({
                         ) : (
                           <p
                             dir="auto"
-                            onMouseUp={() => handleTextSelection(idx)}
-                            onTouchEnd={() => handleTextSelection(idx)}
-                            className={effectiveHighlighterOn ? "cursor-text" : undefined}
+                            data-para-idx={idx}
                           >
                             {renderParagraphWithHighlights(para, idx, itemIdx)}
                           </p>
@@ -2265,46 +2340,23 @@ export function ReaderWorkspace({
         <div className="flex shrink-0 flex-row sm:flex-col items-center gap-1 rounded-[12px] border border-[var(--border)]/70 bg-[var(--surface-2)]/70 p-1">
           <button
             type="button"
-            onClick={handleHighlighterClick}
-              aria-pressed={highlighterOn}
-              aria-label={
-                highlighterOn
-                  ? `Turn off highlighter (${selectedColorLabel})`
-                  : `Turn on highlighter (${selectedColorLabel})`
-              }
-              title={
-                highlighterOn
-                  ? `Highlighter ON (${selectedColorLabel}) · Click to turn off`
-                  : `Highlighter OFF · Click to turn on (${selectedColorLabel})`
-              }
-              className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] transition-colors ${
-                highlighterOn
-                  ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-sm"
-                  : "text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
-              }`}
-            >
-              <Highlighter className="h-[17px] w-[17px]" strokeWidth={1.75} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                closeToolPanel();
-                setColorPickerOpen((v) => !v);
-              }}
-              aria-expanded={colorPickerOpen}
-              aria-label={`Highlight color: ${selectedColorLabel}. Click to show all colors`}
-              title={`Color: ${selectedColorLabel} · Choose from palette`}
-              className={`inline-flex h-8 w-8 sm:h-7 sm:w-9 shrink-0 items-center justify-center rounded-[7px] transition-colors ${
-                colorPickerOpen ? "bg-[var(--surface)] ring-1 ring-[var(--accent)]" : "hover:bg-[var(--surface)]"
-              }`}
-            >
-              <span
-                className="h-4 w-5 rounded-[4px] border border-black/25 shadow-sm ring-1 ring-[var(--border)]"
-                style={{ backgroundColor: selectedColorHex }}
-                aria-hidden="true"
-              />
-            </button>
+            onClick={() => {
+              closeToolPanel();
+              setColorPickerOpen((v) => !v);
+            }}
+            aria-expanded={colorPickerOpen}
+            aria-label={`Highlight color: ${selectedColorLabel}. Click to show all colors`}
+            title={`Highlight color: ${selectedColorLabel} · Choose from palette`}
+            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] transition-colors ${
+              colorPickerOpen ? "bg-[var(--surface)] ring-1 ring-[var(--accent)]" : "hover:bg-[var(--surface)]"
+            }`}
+          >
+            <span
+              className="h-4 w-5 rounded-[4px] border border-black/25 shadow-sm ring-1 ring-[var(--border)]"
+              style={{ backgroundColor: selectedColorHex }}
+              aria-hidden="true"
+            />
+          </button>
 
             <button
               type="button"
@@ -3079,6 +3131,36 @@ export function ReaderWorkspace({
           setPendingDeleteHighlight(null);
         }}
       />
+
+      {selectionAnchor && !eraserOn && (
+        <div
+          role="toolbar"
+          aria-label="Highlight selected text"
+          onPointerDown={(e) => e.preventDefault()}
+          onMouseDown={(e) => e.preventDefault()}
+          style={{
+            top: `${selectionAnchor.top}px`,
+            left: `${selectionAnchor.left}px`,
+          }}
+          className="fixed z-50 -translate-x-1/2"
+        >
+          <button
+            type="button"
+            onClick={handleApplySelectionHighlight}
+            aria-label={`Highlight in ${selectedColorLabel}`}
+            title={`Highlight in ${selectedColorLabel}`}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)]/95 px-3 py-1.5 text-xs font-semibold text-[var(--text)] shadow-[var(--shadow-lift)] backdrop-blur-md transition-transform hover:bg-[var(--surface-2)] active:scale-95"
+          >
+            <Highlighter className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={2} />
+            <span>Highlight</span>
+            <span
+              className="h-2.5 w-2.5 rounded-full border border-black/25"
+              style={{ backgroundColor: selectedColorHex }}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+      )}
 
       {toast && (
         <div
