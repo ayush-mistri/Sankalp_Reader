@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowLeft, Menu, Sparkles, X } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { UiModeToggle } from "@/components/UiModeToggle";
+import { InstallAppButton } from "@/components/InstallAppButton";
 import { SankalpLogo } from "@/components/SankalpLogo";
 import { AuthDialog } from "@/components/auth/AuthDialog";
 import { AdminContentInline, type AdminTab } from "@/components/dashboard/AdminContentInline";
@@ -353,6 +354,7 @@ export default function DashboardPage() {
                   <Sparkles className="h-4 w-4 shrink-0" strokeWidth={1.75} />
                 </button>
               )}
+              <InstallAppButton />
               <UiModeToggle />
               {!user?.isAdmin && (
                 <ProfileMenu

@@ -95,6 +95,7 @@ export const viewport: Viewport = {
 };
 
 const THEME_INIT_SCRIPT = `(function(){try{var m=localStorage.getItem('sankalp-ui-mode');if(m==='light'||m==='dark'){document.documentElement.setAttribute('data-ui-mode',m);}var t=localStorage.getItem('sankalp-ui-typography-v1');if(t){var p=JSON.parse(t);if(p&&p.font&&p.font!=='classic'){document.documentElement.setAttribute('data-ui-font',p.font);}}}catch(e){}})();`;
+const SW_REGISTER_SCRIPT = `if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){});});}`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
@@ -106,6 +107,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col bg-[var(--bg)] text-[var(--text)]">
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: SW_REGISTER_SCRIPT }} />
         {children}
       </body>
     </html>

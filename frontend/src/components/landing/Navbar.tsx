@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Menu, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { UiModeToggle } from "@/components/UiModeToggle";
+import { InstallAppButton } from "@/components/InstallAppButton";
 import { SankalpLogo } from "@/components/SankalpLogo";
 import { AuthDialog } from "@/components/auth/AuthDialog";
 import { UserAvatar } from "@/components/auth/UserAvatar";
@@ -95,6 +96,7 @@ export function Navbar() {
           </nav>
 
           <div className="hidden lg:flex shrink-0 items-center gap-2.5">
+            <InstallAppButton />
             <UiModeToggle />
             {user ? (
               <Link
@@ -121,6 +123,7 @@ export function Navbar() {
           </div>
 
           <div className="lg:hidden flex shrink-0 items-center gap-2">
+            <InstallAppButton />
             <UiModeToggle />
             <button
               type="button"
