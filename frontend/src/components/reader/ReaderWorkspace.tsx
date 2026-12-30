@@ -75,6 +75,7 @@ import {
   toActualSpeechRate,
   type BookSlide,
   type InkType,
+  type PdfHighlightRect,
   type ReaderHighlight,
   type SlideLayoutBudget,
   type SpeechChunk,
@@ -444,6 +445,7 @@ export function ReaderWorkspace({
             colorHex?: string;
             note?: string;
             isFlashcard?: boolean;
+            pdfRects?: PdfHighlightRect[];
           } = {};
           if (row.anchorJson) {
             try {
@@ -470,6 +472,7 @@ export function ReaderWorkspace({
               "#FDE047",
             note: parsedAnchor.note,
             isFlashcard: parsedAnchor.isFlashcard,
+            pdfRects: Array.isArray(parsedAnchor.pdfRects) ? parsedAnchor.pdfRects : undefined,
           };
         });
         setHighlights(mappedHighlights);
@@ -717,7 +720,8 @@ export function ReaderWorkspace({
     ink: InkType,
     asFlashcard = false,
     noteText?: string,
-    colorHex?: string
+    colorHex?: string,
+    pdfRects?: PdfHighlightRect[]
   ) {
     const resolvedHex =
       colorHex ?? INK_OPTIONS.find((o) => o.type === ink)?.color ?? selectedColorHex;
@@ -731,6 +735,7 @@ export function ReaderWorkspace({
       colorHex: resolvedHex,
       note: trimmedNote,
       isFlashcard: asFlashcard,
+      pdfRects,
     };
     const nextHighlights = [...highlights, newItem];
     setHighlights(nextHighlights);
@@ -750,6 +755,7 @@ export function ReaderWorkspace({
             colorHex: resolvedHex,
             note: trimmedNote,
             isFlashcard: asFlashcard,
+            pdfRects,
           }),
         }),
       })
@@ -2078,6 +2084,16 @@ export function ReaderWorkspace({
                   jumpTarget={pdfJumpTarget}
                   layoutMode={readingLayout}
                   onPageChange={handlePdfPageChange}
+                  highlights={highlights}
+                  highlighterOn={highlighterOn}
+                  eraserOn={eraserOn}
+                  activeInk={selectedInk}
+                  activeColorHex={selectedColorHex}
+                  onCreateHighlight={(pageNum, text, ink, colorHex, rects) => {
+                    saveHighlightItem(pageNum, text, ink, false, undefined, colorHex, rects);
+                    showBriefToast(`Highlighted with ${selectedColorLabel}`);
+                  }}
+                  onRemoveHighlight={removeHighlight}
                 />
               </div>
             ) : (

@@ -527,4 +527,31 @@ html[data-pending-auth-redirect="1"] .landing-page-shell {
   display: none;
 }
 
+/* PDF.js TextLayer overlay for selectable text & PDF highlights */
+.pdf-text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 5;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.pdf-text-layer span,
+.pdf-text-layer br {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.pdf-text-layer ::selection {
+  background: rgba(212, 163, 89, 0.38);
+}
+
 

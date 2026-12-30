@@ -1,5 +1,12 @@
 export type InkType = "idea" | "quote" | "doubt" | "todo";
 
+export interface PdfHighlightRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface ReaderHighlight {
   id: string;
   paragraphIndex: number;
@@ -8,6 +15,7 @@ export interface ReaderHighlight {
   colorHex?: string;
   note?: string;
   isFlashcard?: boolean;
+  pdfRects?: PdfHighlightRect[];
 }
 
 export interface BookSlide {
