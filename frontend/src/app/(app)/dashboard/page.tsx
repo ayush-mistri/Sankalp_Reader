@@ -272,7 +272,7 @@ export default function DashboardPage() {
 
   return (
     <div
-      className={`dashboard-shell flex w-full flex-col gap-2 overflow-x-clip bg-[var(--bg)] p-2 text-[var(--text)] md:h-dvh md:flex-row md:overflow-hidden ${
+      className={`dashboard-shell flex w-full flex-col gap-2 overflow-x-clip bg-[var(--bg)] p-2 pt-[max(0.5rem,env(safe-area-inset-top))] text-[var(--text)] md:h-dvh md:flex-row md:overflow-hidden ${
         readerBookId ? "h-dvh overflow-hidden" : "min-h-dvh"
       }`}
     >
