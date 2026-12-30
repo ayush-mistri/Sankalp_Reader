@@ -30,9 +30,11 @@ public sealed class AuthController : ControllerBase
     private readonly ILogger<AuthController> _logger;
     private readonly JwtOptions _jwtOptions;
     private readonly ResendOptions _resendOptions;
+    private readonly BrevoOptions _brevoOptions;
     private readonly SmtpOptions _smtpOptions;
     private readonly PlanLimitsOptions _planLimits;
     private readonly AdminOptions _adminOptions;
+    private readonly IHostEnvironment _env;
 
     public AuthController(
         AppDbContext db,
@@ -43,9 +45,11 @@ public sealed class AuthController : ControllerBase
         ILogger<AuthController> logger,
         IOptions<JwtOptions> jwtOptions,
         IOptions<ResendOptions> resendOptions,
+        IOptions<BrevoOptions> brevoOptions,
         IOptions<SmtpOptions> smtpOptions,
         IOptions<PlanLimitsOptions> planLimits,
-        IOptions<AdminOptions> adminOptions)
+        IOptions<AdminOptions> adminOptions,
+        IHostEnvironment env)
     {
         _db = db;
         _passwordHasher = passwordHasher;
@@ -55,9 +59,11 @@ public sealed class AuthController : ControllerBase
         _logger = logger;
         _jwtOptions = jwtOptions.Value;
         _resendOptions = resendOptions.Value;
+        _brevoOptions = brevoOptions.Value;
         _smtpOptions = smtpOptions.Value;
         _planLimits = planLimits.Value;
         _adminOptions = adminOptions.Value;
+        _env = env;
     }
 
     private sealed record PendingSignupPayload(
@@ -164,6 +170,8 @@ public sealed class AuthController : ControllerBase
         await _emailService.SendVerificationCodeAsync(normalizedEmail, fullName, otpCode, cancellationToken);
 
         var isDevFallback =
+            _env.IsDevelopment() &&
+            !_brevoOptions.IsConfigured &&
             !_smtpOptions.IsConfigured &&
             string.IsNullOrWhiteSpace(_resendOptions.ApiKey) &&
             _resendOptions.DevConsoleFallback;
