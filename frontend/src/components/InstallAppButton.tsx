@@ -61,28 +61,30 @@ export function InstallAppButton() {
 
   if (!mounted || installed) return null;
 
-  async function handleClick() {
-    if (cachedInstallPrompt) {
-      const promptEvent = cachedInstallPrompt;
-      cachedInstallPrompt = null;
-      setCanPrompt(false);
-      await promptEvent.prompt();
-      const choice = await promptEvent.userChoice.catch(() => null);
-      if (choice?.outcome === "accepted") {
-        setInstalled(true);
-      }
-      return;
-    }
+  function handleOpenDialog() {
     setShowHelpModal(true);
+  }
+
+  async function handleTriggerInstall() {
+    if (!cachedInstallPrompt) return;
+    const promptEvent = cachedInstallPrompt;
+    cachedInstallPrompt = null;
+    setCanPrompt(false);
+    await promptEvent.prompt();
+    const choice = await promptEvent.userChoice.catch(() => null);
+    if (choice?.outcome === "accepted") {
+      setInstalled(true);
+      setShowHelpModal(false);
+    }
   }
 
   return (
     <>
       <button
         type="button"
-        onClick={() => void handleClick()}
+        onClick={handleOpenDialog}
         aria-label="Install Sankalp Reader app"
-        title={canPrompt ? "Install Sankalp Reader app" : "Install app"}
+        title="Install Sankalp Reader app"
         className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] transition-colors hover:border-[var(--accent)]"
       >
         <Download className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.85} />
@@ -119,31 +121,55 @@ export function InstallAppButton() {
                 Install Sankalp Reader App
               </h3>
 
-              {isIos ? (
-                <p className="text-xs leading-relaxed text-[var(--muted)]">
-                  In Safari, tap the{" "}
-                  <span className="inline-flex items-center gap-1 font-semibold text-[var(--text)]">
-                    <Share className="h-3.5 w-3.5 text-[var(--accent)]" />
-                    Share
-                  </span>{" "}
-                  button and choose{" "}
-                  <strong className="text-[var(--text)]">Add to Home Screen</strong>.
-                </p>
+              {canPrompt ? (
+                <>
+                  <p className="text-xs leading-relaxed text-[var(--muted)]">
+                    Add <strong className="text-[var(--text)]">Sankalp Reader</strong> to your
+                    device for quick, full-screen access without browser bars.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void handleTriggerInstall()}
+                    className="min-h-[40px] w-full cursor-pointer rounded-[10px] bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
+                  >
+                    Install App
+                  </button>
+                </>
+              ) : isIos ? (
+                <>
+                  <p className="text-xs leading-relaxed text-[var(--muted)]">
+                    In Safari, tap the{" "}
+                    <span className="inline-flex items-center gap-1 font-semibold text-[var(--text)]">
+                      <Share className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      Share
+                    </span>{" "}
+                    button and choose{" "}
+                    <strong className="text-[var(--text)]">Add to Home Screen</strong>.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowHelpModal(false)}
+                    className="min-h-[38px] w-full cursor-pointer rounded-[10px] bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
+                  >
+                    Got it
+                  </button>
+                </>
               ) : (
-                <p className="text-xs leading-relaxed text-[var(--muted)]">
-                  Open your browser menu (<strong className="text-[var(--text)]">⋮</strong>) or click
-                  the install icon in the address bar and choose{" "}
-                  <strong className="text-[var(--text)]">Install Sankalp Reader</strong>.
-                </p>
+                <>
+                  <p className="text-xs leading-relaxed text-[var(--muted)]">
+                    Open your browser menu (<strong className="text-[var(--text)]">⋮</strong>) or
+                    click the install icon in the address bar and choose{" "}
+                    <strong className="text-[var(--text)]">Install Sankalp Reader</strong>.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowHelpModal(false)}
+                    className="min-h-[38px] w-full cursor-pointer rounded-[10px] bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
+                  >
+                    Got it
+                  </button>
+                </>
               )}
-
-              <button
-                type="button"
-                onClick={() => setShowHelpModal(false)}
-                className="min-h-[38px] w-full cursor-pointer rounded-[10px] bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
-              >
-                Got it
-              </button>
             </div>
           </div>,
           document.body

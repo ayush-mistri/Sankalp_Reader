@@ -272,7 +272,7 @@ export default function DashboardPage() {
 
   return (
     <div
-      className={`dashboard-shell flex w-full flex-col gap-2 overflow-x-clip bg-[var(--bg)] p-2 pt-[max(0.5rem,env(safe-area-inset-top))] text-[var(--text)] md:h-dvh md:flex-row md:overflow-hidden ${
+      className={`dashboard-shell flex w-full flex-col gap-0 p-0 pt-[env(safe-area-inset-top)] text-[var(--text)] overflow-x-clip bg-[var(--bg)] md:h-dvh md:flex-row md:gap-2 md:p-2 md:overflow-hidden ${
         readerBookId ? "h-dvh overflow-hidden" : "min-h-dvh"
       }`}
     >
@@ -291,11 +291,11 @@ export default function DashboardPage() {
       />
 
       {/* Right Column: Navbar positioned strictly over Right Content */}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 md:h-full">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-0 md:gap-2 md:h-full">
         {/* Top Navbar (only spans above right-side content) */}
         <header
-          className={`z-40 h-16 w-full shrink-0 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] md:static ${
-            readerBookId ? "static" : "sticky top-2"
+          className={`z-40 h-16 w-full shrink-0 border-b border-[var(--border)] bg-[var(--surface)] md:rounded-[14px] md:border md:static ${
+            readerBookId ? "static" : "sticky top-0 md:top-2"
           }`}
         >
           <div className="flex h-full w-full items-center justify-between gap-2 sm:gap-4 px-3 sm:px-6 lg:px-9">
@@ -368,7 +368,7 @@ export default function DashboardPage() {
         {/* Right Content Panel */}
         <section
           data-reader-scroll-root
-          className={`flex flex-1 min-h-0 min-w-0 flex-col rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] ${
+          className={`flex flex-1 min-h-0 min-w-0 flex-col bg-[var(--panel-bg)] md:rounded-[14px] md:border md:border-[var(--border)] ${
             readerBookId ? "overflow-hidden" : "overflow-x-clip md:overflow-y-auto md:overscroll-contain"
           }`}
         >
