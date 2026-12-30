@@ -26,6 +26,53 @@ interface PdfCanvasViewerProps {
   onRemoveHighlight?: (id: string) => void;
 }
 
+function mergeLineRects(rawRects: DOMRect[], wrapperRect: DOMRect): PdfHighlightRect[] {
+  const sorted = [...rawRects].sort((a, b) => a.top - b.top || a.left - b.left);
+  const lines: { left: number; top: number; right: number; bottom: number }[][] = [];
+
+  for (const r of sorted) {
+    const midY = (r.top + r.bottom) / 2;
+    const targetLine = lines.find((line) => {
+      const ref = line[0];
+      const refMidY = (ref.top + ref.bottom) / 2;
+      const maxH = Math.max(r.height, ref.bottom - ref.top);
+      return Math.abs(midY - refMidY) < maxH * 0.55;
+    });
+
+    const box = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    if (targetLine) {
+      targetLine.push(box);
+    } else {
+      lines.push([box]);
+    }
+  }
+
+  const merged: { left: number; top: number; right: number; bottom: number }[] = [];
+  for (const line of lines) {
+    line.sort((a, b) => a.left - b.left);
+    let current = { ...line[0] };
+    for (let i = 1; i < line.length; i++) {
+      const next = line[i];
+      if (next.left <= current.right + 4) {
+        current.right = Math.max(current.right, next.right);
+        current.top = Math.min(current.top, next.top);
+        current.bottom = Math.max(current.bottom, next.bottom);
+      } else {
+        merged.push(current);
+        current = { ...next };
+      }
+    }
+    merged.push(current);
+  }
+
+  return merged.map((r) => ({
+    x: Math.max(0, Math.min(1, Number(((r.left - wrapperRect.left) / wrapperRect.width).toFixed(4)))),
+    y: Math.max(0, Math.min(1, Number(((r.top - wrapperRect.top) / wrapperRect.height).toFixed(4)))),
+    w: Math.max(0.002, Math.min(1, Number(((r.right - r.left) / wrapperRect.width).toFixed(4)))),
+    h: Math.max(0.004, Math.min(1, Number(((r.bottom - r.top) / wrapperRect.height).toFixed(4)))),
+  }));
+}
+
 function capturePdfSelection(
   wrapperEl: HTMLElement | null,
   pageNum: number,
@@ -48,16 +95,11 @@ function capturePdfSelection(
   if (wrapperRect.width <= 0 || wrapperRect.height <= 0) return;
 
   const rawRects = Array.from(range.getClientRects()).filter(
-    (r) => r.width > 1 && r.height > 1
+    (r) => r.width > 1 && r.height > 1 && r.height < wrapperRect.height * 0.5
   );
   if (rawRects.length === 0) return;
 
-  const normalized: PdfHighlightRect[] = rawRects.map((r) => ({
-    x: Math.max(0, Math.min(1, Number(((r.left - wrapperRect.left) / wrapperRect.width).toFixed(4)))),
-    y: Math.max(0, Math.min(1, Number(((r.top - wrapperRect.top) / wrapperRect.height).toFixed(4)))),
-    w: Math.max(0.002, Math.min(1, Number((r.width / wrapperRect.width).toFixed(4)))),
-    h: Math.max(0.004, Math.min(1, Number((r.height / wrapperRect.height).toFixed(4)))),
-  }));
+  const normalized = mergeLineRects(rawRects, wrapperRect);
 
   onCreateHighlight(pageNum, text, activeInk, activeColorHex, normalized);
   sel.removeAllRanges();
@@ -84,33 +126,40 @@ function PdfHighlightOverlay({
       aria-hidden={!eraserOn}
       className={`pointer-events-none absolute inset-0 z-[6] ${eraserOn ? "pointer-events-auto" : ""}`}
     >
-      {pageHighlights.map((h) =>
-        (h.pdfRects ?? []).map((rect, idx) => (
-          <button
-            key={`${h.id}-${idx}`}
-            type="button"
-            disabled={!eraserOn}
-            onClick={(e) => {
-              if (!eraserOn || !onRemoveHighlight) return;
-              e.stopPropagation();
-              onRemoveHighlight(h.id);
-            }}
-            title={eraserOn ? "Click to erase highlight" : h.text}
-            style={{
-              left: `${rect.x * 100}%`,
-              top: `${rect.y * 100}%`,
-              width: `${rect.w * 100}%`,
-              height: `${rect.h * 100}%`,
-              backgroundColor: h.colorHex ?? "#FDE047",
-            }}
-            className={`absolute rounded-[2px] opacity-35 mix-blend-multiply transition-opacity ${
-              eraserOn
-                ? "pointer-events-auto cursor-pointer hover:opacity-60 ring-1 ring-red-500/60"
-                : "pointer-events-none"
-            }`}
-          />
-        ))
-      )}
+      {pageHighlights.map((h) => (
+        <div
+          key={h.id}
+          className={`pointer-events-none absolute inset-0 mix-blend-multiply transition-opacity ${
+            eraserOn ? "opacity-35 hover:opacity-60" : "opacity-35"
+          }`}
+        >
+          {(h.pdfRects ?? []).map((rect, idx) => (
+            <button
+              key={`${h.id}-${idx}`}
+              type="button"
+              disabled={!eraserOn}
+              onClick={(e) => {
+                if (!eraserOn || !onRemoveHighlight) return;
+                e.stopPropagation();
+                onRemoveHighlight(h.id);
+              }}
+              title={eraserOn ? "Click to erase highlight" : h.text}
+              style={{
+                left: `${rect.x * 100}%`,
+                top: `${rect.y * 100}%`,
+                width: `${rect.w * 100}%`,
+                height: `${rect.h * 100}%`,
+                backgroundColor: h.colorHex ?? "#FDE047",
+              }}
+              className={`absolute rounded-[2px] ${
+                eraserOn
+                  ? "pointer-events-auto cursor-pointer ring-1 ring-red-500/60"
+                  : "pointer-events-none"
+              }`}
+            />
+          ))}
+        </div>
+      ))}
     </div>
   );
 }
