@@ -365,6 +365,7 @@ export function ReaderWorkspace({
   );
   const speechChunksRef = useRef<SpeechChunk[]>([]);
   const speechChunkIndexRef = useRef(0);
+  const speechWordTimerRef = useRef<number | null>(null);
   const speechSlideIndexRef = useRef(0);
   const speechGenRef = useRef(0);
   const speechNeedsRespeakRef = useRef(false);
@@ -1455,6 +1456,10 @@ export function ReaderWorkspace({
       speechChunkIndexRef.current = idx;
       setSpeechChunkIndex(idx);
       setActiveSpeechWordRange(null);
+      if (speechWordTimerRef.current !== null) {
+        window.clearInterval(speechWordTimerRef.current);
+        speechWordTimerRef.current = null;
+      }
 
       if (!isTextSlidesActiveRef.current) {
         const paraEl = document.getElementById(`para-${chunk.paragraphIndex}`);
@@ -1489,12 +1494,64 @@ export function ReaderWorkspace({
         }
       }
 
+      let boundaryFired = false;
+      const wordMatches = Array.from(chunk.text.matchAll(/\S+/g));
+      const totalChars = Math.max(
+        1,
+        wordMatches.reduce((sum, m) => sum + m[0].length, 0)
+      );
+      let acc = 0;
+      const wordTimings = wordMatches.map((m) => {
+        const len = m[0].length;
+        const startRatio = acc / totalChars;
+        acc += len;
+        return {
+          start: m.index ?? 0,
+          end: (m.index ?? 0) + len,
+          startRatio,
+          endRatio: acc / totalChars,
+        };
+      });
+      const estDurationMs = Math.max(600, (totalChars / (13.5 * Math.max(0.5, utterance.rate))) * 1000);
+      let elapsedMs = 0;
+      let lastTick = Date.now();
+
       utterance.onstart = () => {
         if (gen !== speechGenRef.current) return;
         lastInteractionAtRef.current = Date.now();
+        if (wordTimings.length === 0) return;
+        lastTick = Date.now();
+        speechWordTimerRef.current = window.setInterval(() => {
+          if (gen !== speechGenRef.current || boundaryFired) {
+            if (speechWordTimerRef.current !== null) {
+              window.clearInterval(speechWordTimerRef.current);
+              speechWordTimerRef.current = null;
+            }
+            return;
+          }
+          const now = Date.now();
+          if (speechStatusRef.current === "playing") {
+            elapsedMs += now - lastTick;
+          }
+          lastTick = now;
+          const progress = Math.min(0.999, Math.max(0, elapsedMs / estDurationMs));
+          const active =
+            wordTimings.find((w) => progress >= w.startRatio && progress < w.endRatio) ??
+            wordTimings[wordTimings.length - 1];
+          setActiveSpeechWordRange((prev) =>
+            prev && prev.start === active.start && prev.end === active.end
+              ? prev
+              : { start: active.start, end: active.end }
+          );
+        }, 140);
       };
       utterance.onboundary = (ev) => {
         if (gen !== speechGenRef.current) return;
+        boundaryFired = true;
+        if (speechWordTimerRef.current !== null) {
+          window.clearInterval(speechWordTimerRef.current);
+          speechWordTimerRef.current = null;
+        }
         const start = Math.max(0, ev.charIndex);
         let end = ev.charLength && ev.charLength > 0 ? start + ev.charLength : start;
         if (end <= start) {
@@ -1505,11 +1562,19 @@ export function ReaderWorkspace({
         setActiveSpeechWordRange({ start, end: Math.min(chunk.text.length, end) });
       };
       utterance.onend = () => {
+        if (speechWordTimerRef.current !== null) {
+          window.clearInterval(speechWordTimerRef.current);
+          speechWordTimerRef.current = null;
+        }
         if (gen !== speechGenRef.current || speechStatusRef.current !== "playing") return;
         setActiveSpeechWordRange(null);
         speakChunkAtRef.current(idx + 1, gen);
       };
       utterance.onerror = (ev) => {
+        if (speechWordTimerRef.current !== null) {
+          window.clearInterval(speechWordTimerRef.current);
+          speechWordTimerRef.current = null;
+        }
         if (gen !== speechGenRef.current) return;
         setActiveSpeechWordRange(null);
         if (ev.error === "canceled" || ev.error === "interrupted") return;

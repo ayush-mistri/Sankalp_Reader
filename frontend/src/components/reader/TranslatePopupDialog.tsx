@@ -79,9 +79,16 @@ export function TranslatePopupDialog({
   );
   const speechGenRef = useRef(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const wordTimerRef = useRef<number | null>(null);
+  const speechPausedRef = useRef(false);
 
   const stopSpeech = useCallback(() => {
     speechGenRef.current += 1;
+    speechPausedRef.current = false;
+    if (wordTimerRef.current !== null) {
+      window.clearInterval(wordTimerRef.current);
+      wordTimerRef.current = null;
+    }
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.src = "";
@@ -234,6 +241,11 @@ export function TranslatePopupDialog({
   function startSpeech(text: string, lang: string) {
     if (typeof window === "undefined" || !text.trim()) return;
     const gen = ++speechGenRef.current;
+    speechPausedRef.current = false;
+    if (wordTimerRef.current !== null) {
+      window.clearInterval(wordTimerRef.current);
+      wordTimerRef.current = null;
+    }
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.src = "";
@@ -259,8 +271,64 @@ export function TranslatePopupDialog({
       const utter = new SpeechSynthesisUtterance(text);
       utter.voice = matchedVoice;
       utter.lang = matchedVoice.lang;
+
+      let boundaryFired = false;
+      const wordMatches = Array.from(text.matchAll(/\S+/g));
+      const totalChars = Math.max(
+        1,
+        wordMatches.reduce((sum, m) => sum + m[0].length, 0)
+      );
+      let acc = 0;
+      const estDurationMs = Math.max(700, (totalChars / 13.5) * 1000);
+      const wordTimings = wordMatches.map((m) => {
+        const len = m[0].length;
+        const startRatio = acc / totalChars;
+        acc += len;
+        return {
+          start: m.index ?? 0,
+          end: (m.index ?? 0) + len,
+          startRatio,
+          endRatio: acc / totalChars,
+        };
+      });
+      let elapsedMs = 0;
+      let lastTick = Date.now();
+
+      utter.onstart = () => {
+        if (speechGenRef.current !== gen || wordTimings.length === 0) return;
+        lastTick = Date.now();
+        wordTimerRef.current = window.setInterval(() => {
+          if (speechGenRef.current !== gen || boundaryFired) {
+            if (wordTimerRef.current !== null) {
+              window.clearInterval(wordTimerRef.current);
+              wordTimerRef.current = null;
+            }
+            return;
+          }
+          const now = Date.now();
+          if (!speechPausedRef.current) {
+            elapsedMs += now - lastTick;
+          }
+          lastTick = now;
+          const progress = Math.min(0.999, Math.max(0, elapsedMs / estDurationMs));
+          const active =
+            wordTimings.find((w) => progress >= w.startRatio && progress < w.endRatio) ??
+            wordTimings[wordTimings.length - 1];
+          setHighlightRange((prev) =>
+            prev && prev.start === active.start && prev.end === active.end
+              ? prev
+              : { start: active.start, end: active.end }
+          );
+        }, 140);
+      };
+
       utter.onboundary = (e) => {
         if (speechGenRef.current !== gen) return;
+        boundaryFired = true;
+        if (wordTimerRef.current !== null) {
+          window.clearInterval(wordTimerRef.current);
+          wordTimerRef.current = null;
+        }
         const start = Math.max(0, e.charIndex);
         let end = e.charLength && e.charLength > 0 ? start + e.charLength : start;
         if (end <= start) {
@@ -271,11 +339,19 @@ export function TranslatePopupDialog({
       };
       utter.onend = () => {
         if (speechGenRef.current !== gen) return;
+        if (wordTimerRef.current !== null) {
+          window.clearInterval(wordTimerRef.current);
+          wordTimerRef.current = null;
+        }
         setSpeechState("idle");
         setHighlightRange(null);
       };
       utter.onerror = () => {
         if (speechGenRef.current !== gen) return;
+        if (wordTimerRef.current !== null) {
+          window.clearInterval(wordTimerRef.current);
+          wordTimerRef.current = null;
+        }
         startAudioFallback(text, primary, gen);
       };
       window.speechSynthesis.speak(utter);
@@ -296,9 +372,11 @@ export function TranslatePopupDialog({
     }
     if (!("speechSynthesis" in window)) return;
     if (speechState === "playing") {
+      speechPausedRef.current = true;
       window.speechSynthesis.pause();
       setSpeechState("paused");
     } else if (speechState === "paused") {
+      speechPausedRef.current = false;
       window.speechSynthesis.resume();
       setSpeechState("playing");
     } else if (translatedText) {
