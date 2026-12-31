@@ -61,7 +61,7 @@ export function Hero() {
                   <span>Audio &amp; lookup</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text)]">
-                  <span>7-day free trial · 100 MB vault</span>
+                  <span>Free 50 MB vault · 7-day Pro trial</span>
                 </span>
               </div>
             </div>

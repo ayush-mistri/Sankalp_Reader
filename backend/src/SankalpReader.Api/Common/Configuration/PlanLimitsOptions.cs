@@ -8,8 +8,8 @@ public sealed class PlanLimitsOptions
 
     public PlanTierLimits Free { get; set; } = new()
     {
-        MaxStorageBytes = 100L * 1024 * 1024,   // 100 MB (post-trial fallback)
-        MaxFileSizeBytes = 25L * 1024 * 1024,   // 25 MB
+        MaxStorageBytes = 50L * 1024 * 1024,    // 50 MB (Forever Free vault)
+        MaxFileSizeBytes = 20L * 1024 * 1024,   // 20 MB max per file
         MaxFlashcardDecks = 3
     };
 

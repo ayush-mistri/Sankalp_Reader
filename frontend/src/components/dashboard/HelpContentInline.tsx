@@ -26,7 +26,7 @@ const LEGAL_ITEMS = [
     icon: Lock,
     title: "Terms of Service",
     badge: "Agreement",
-    body: "Sankalp Reader provides a private reading desk for your own PDF, EPUB, and TXT documents (100 MB free vault, up to 25 MB per file). Your uploaded books and highlights always remain yours.",
+    body: "Sankalp Reader provides a private reading desk for your own PDF, EPUB, and TXT documents (50 MB Free vault, up to 20 MB per file). Your uploaded books and highlights always remain yours.",
     href: "/terms",
     linkLabel: "Read full Terms of Service",
   },
@@ -93,7 +93,7 @@ const ACCOUNT_FAQ = [
   {
     question: "What file formats and sizes are supported?",
     answer:
-      "Free vaults include 100 MB of private cloud storage (up to 25 MB per file) across PDF, EPUB, and TXT. Membership plans unlock 5 GB of storage with no per-file size limit, and you can free space anytime by permanently deleting books from Trash.",
+      "Free vaults include 50 MB of private cloud storage (up to 20 MB per file, no fixed book count limit) across PDF, EPUB, and TXT, plus a 7-day Pro trial. Paid plans unlock 5 GB of storage with no per-file size limit, and your books & highlights stay safe even after a trial or plan ends.",
   },
   {
     question: "Does my reading data sync across devices?",

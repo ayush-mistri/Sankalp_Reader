@@ -92,15 +92,6 @@ public sealed class BooksController : ControllerBase
             }
         }
 
-        if (!_planLimits.HasFullAccess(user.Plan, user.CreatedAtUtc))
-        {
-            return StatusCode(StatusCodes.Status402PaymentRequired, new
-            {
-                code = "TRIAL_EXPIRED",
-                error = "Your 7-day free trial has ended. Upgrade to Membership to upload new books."
-            });
-        }
-
         var limits = _planLimits.GetEffectiveLimits(user.Plan, user.CreatedAtUtc);
         if (limits.MaxFileSizeBytes > 0 && request.SizeBytes > limits.MaxFileSizeBytes)
         {

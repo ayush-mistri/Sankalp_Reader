@@ -61,7 +61,7 @@ export default function BillingPage() {
           <div>
             <h1 className="font-serif text-2xl font-semibold">Plans &amp; Pricing</h1>
             <p className="text-xs text-[#3F6B55]">
-              Try every feature free for 7 days with 100 MB, or upgrade to ₹99 ($1.29)/month or ₹499 ($5.99)
+              Start on the Free plan with 50 MB (includes a 7-day Pro trial), or upgrade to ₹99 ($1.29)/month or ₹499 ($5.99)
               for 6 months.
             </p>
           </div>
@@ -104,19 +104,19 @@ export default function BillingPage() {
         )}
 
         <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {/* Card 1: 7-Day Free Trial */}
+          {/* Card 1: Free */}
           <div className="flex flex-col justify-between rounded-[22px] border border-[#D3E8DA] bg-[#F3FAF5] p-6">
             <div>
-              <p className="font-serif text-xl font-semibold">7-Day Free Trial</p>
+              <p className="font-serif text-xl font-semibold">Free</p>
               <p className="mt-2 font-serif text-3xl font-bold">
-                ₹0 <span className="text-sm font-normal text-[#3F6B55]">($0) / 7 days</span>
+                ₹0 <span className="text-sm font-normal text-[#3F6B55]">($0)</span>
               </p>
               <ul className="mt-5 space-y-2 text-sm text-[#3F6B55]">
                 {[
-                  "Full access to all reading features for 7 days",
-                  "100 MB private cloud storage (files up to 25 MB)",
+                  "7-day free trial of Pro features included",
+                  "50 MB private cloud storage forever (files up to 20 MB)",
                   "3D oak bookcase, Silk Ribbon & reading modes",
-                  "Search, Dictionary, Read Aloud & Goals",
+                  "Books & highlights stay safe even after trial ends",
                 ].map((item) => (
                   <li key={item} className="flex items-center gap-2">
                     <Check className="h-4 w-4 text-[#14804A]" />

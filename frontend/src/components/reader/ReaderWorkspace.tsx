@@ -5,15 +5,19 @@ import {
   ArrowLeft,
   BookOpen,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  CloudDownload,
   CornerUpLeft,
   Eraser,
   Highlighter,
+  Languages,
   Layers,
   List,
+  Loader2,
   Lock,
   Pause,
   Play,
@@ -31,25 +35,32 @@ import {
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { capturePdfSelection, PdfCanvasViewer } from "@/components/reader/PdfCanvasViewer";
+import { TranslatePopupDialog } from "@/components/reader/TranslatePopupDialog";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { apiFetch, ensureAuthSession } from "@/lib/api";
 import { parseEpubBlob } from "@/lib/epubParser";
 import type { ParsedChapter } from "@/lib/epubParser";
 import {
   type BookRibbon,
+  cacheCloudBookOffline,
   clearBookRibbon,
+  getBookBlob,
   getBookHighlights,
   getBookRibbon,
   getLibrarySnapshot,
+  isBookSavedOffline,
   loadLocalBookContent,
   MAX_HUMAN_WPM,
   parseTxtIntoParagraphs,
   recordReadingActivity,
+  removeCloudBookOffline,
+  saveBookBlob,
   saveBookHighlights,
   saveBookRibbon,
   updateBookCover,
   updateBookReadingProgress,
 } from "@/lib/localBookStore";
+import { useAuthSession } from "@/lib/useAuthSession";
 import {
   useWorkspacePrefs,
 } from "@/lib/workspaceModeStore";
@@ -104,6 +115,23 @@ export function ReaderWorkspace({
   const [activeTool, setActiveTool] = useState<
     "toc" | "search" | "notes" | "speech" | "font" | null
   >(null);
+  const { user } = useAuthSession();
+  const hasProAccess = Boolean(
+    user?.isAdmin || user?.plan === "Premium" || user?.isTrialActive
+  );
+  const isCloudBook = !bookId.startsWith("demo-") && !bookId.startsWith("local-");
+  const [isSavedOffline, setIsSavedOffline] = useState(() => isBookSavedOffline(bookId));
+  const [offlineBusy, setOfflineBusy] = useState(false);
+
+  const [translateLang, setTranslateLang] = useState<string>(() => {
+    if (typeof window === "undefined") return "gu";
+    return window.localStorage.getItem("sankalp_translate_lang") || "gu";
+  });
+  const [translateTarget, setTranslateTarget] = useState<{
+    sourceText: string;
+    lockedPro: boolean;
+  } | null>(null);
+
   const [readerFontSize, setReaderFontSize] = useState(16);
   const [selectionAnchor, setSelectionAnchor] = useState<{ top: number; left: number } | null>(null);
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
@@ -313,6 +341,10 @@ export function ReaderWorkspace({
   const [voiceMenuOpen, setVoiceMenuOpen] = useState(false);
   const [speechChunks, setSpeechChunks] = useState<SpeechChunk[]>([]);
   const [speechChunkIndex, setSpeechChunkIndex] = useState(0);
+  const [activeSpeechWordRange, setActiveSpeechWordRange] = useState<{
+    start: number;
+    end: number;
+  } | null>(null);
 
   const speechStatusRef = useRef<"idle" | "playing" | "paused">("idle");
   const speechRateRef = useRef(1);
@@ -347,8 +379,14 @@ export function ReaderWorkspace({
     let objectUrlToRevoke: string | undefined;
 
     async function loadBook() {
-      const isCloudBook = !bookId.startsWith("demo-") && !bookId.startsWith("local-");
-      const localContent = isCloudBook ? null : await loadLocalBookContent(bookId);
+      const isCloud = !bookId.startsWith("demo-") && !bookId.startsWith("local-");
+      const offlineBlob = isCloud ? await getBookBlob(bookId).catch(() => null) : null;
+      const shouldUseOffline =
+        !isCloud ||
+        (Boolean(offlineBlob) &&
+          (isBookSavedOffline(bookId) ||
+            (typeof navigator !== "undefined" && !navigator.onLine)));
+      const localContent = shouldUseOffline ? await loadLocalBookContent(bookId) : null;
       if (!active) {
         if (localContent?.pdfObjectUrl) URL.revokeObjectURL(localContent.pdfObjectUrl);
         return;
@@ -485,9 +523,20 @@ export function ReaderWorkspace({
 
         if (storedFormat === "epub" || storedFormat === "txt") {
           setPdfUrl(null);
-          const fileRes = await fetch(downloadUrl);
-          if (!fileRes.ok) throw new Error("Failed to download book file.");
-          const blob = await fileRes.blob();
+          let blob: Blob | null = null;
+          try {
+            const fileRes = await fetch(downloadUrl);
+            if (fileRes.ok) {
+              blob = await fileRes.blob();
+              await saveBookBlob(bookId, blob).catch(() => {});
+            }
+          } catch {
+            // Fall back to IndexedDB copy below if available
+          }
+          if (!blob && offlineBlob) {
+            blob = offlineBlob;
+          }
+          if (!blob) throw new Error("Failed to download book file.");
           if (!active) return;
 
           if (storedFormat === "epub") {
@@ -529,7 +578,12 @@ export function ReaderWorkspace({
             setScrollParaIndex(resumePara);
           }
         } else {
-          setPdfUrl(downloadUrl);
+          let resolvedPdfUrl = downloadUrl;
+          if (offlineBlob) {
+            objectUrlToRevoke = URL.createObjectURL(offlineBlob);
+            resolvedPdfUrl = objectUrlToRevoke;
+          }
+          setPdfUrl(resolvedPdfUrl);
           setPdfMode("canvas");
           const page = Math.max(1, localRib?.pageNumber ?? 1);
           setCurrentPage(page);
@@ -846,9 +900,10 @@ export function ReaderWorkspace({
         setSelectionAnchor(null);
         return;
       }
+      const pillHalfW = Math.min(114, Math.floor(window.innerWidth / 2) - 8);
       const centerX = Math.min(
-        Math.max(56, rect.left + rect.width / 2),
-        window.innerWidth - 56
+        Math.max(pillHalfW, rect.left + rect.width / 2),
+        window.innerWidth - pillHalfW
       );
       const showBelow = rect.bottom + 54 < window.innerHeight;
       const topY = showBelow ? rect.bottom + 10 : Math.max(12, rect.top - 46);
@@ -916,6 +971,45 @@ export function ReaderWorkspace({
         setSelectionAnchor(null);
         showBriefToast(`Highlighted in ${label}`);
       }
+    }
+  }
+
+  function handleOpenTranslate() {
+    if (typeof window === "undefined") return;
+    const text = window.getSelection()?.toString().trim() ?? "";
+    if (text.length < 1) return;
+    window.getSelection()?.removeAllRanges();
+    setSelectionAnchor(null);
+    setTranslateTarget({
+      sourceText: text,
+      lockedPro: !hasProAccess,
+    });
+  }
+
+  async function handleToggleOffline() {
+    if (!isCloudBook || offlineBusy) return;
+    if (!hasProAccess) {
+      showBriefToast("Offline mode is a Pro feature — upgrade from Billing & Plan");
+      return;
+    }
+    setOfflineBusy(true);
+    try {
+      if (isSavedOffline) {
+        await removeCloudBookOffline(bookId);
+        setIsSavedOffline(false);
+        showBriefToast("Removed from offline storage");
+      } else {
+        const { downloadUrl } = await apiFetch<{ downloadUrl: string }>(
+          `/api/books/${bookId}/download-url`
+        );
+        await cacheCloudBookOffline(bookId, downloadUrl);
+        setIsSavedOffline(true);
+        showBriefToast("Saved for offline reading");
+      }
+    } catch {
+      showBriefToast("Could not update offline cache right now");
+    } finally {
+      setOfflineBusy(false);
     }
   }
 
@@ -1360,6 +1454,7 @@ export function ReaderWorkspace({
       const chunk = chunks[idx];
       speechChunkIndexRef.current = idx;
       setSpeechChunkIndex(idx);
+      setActiveSpeechWordRange(null);
 
       if (!isTextSlidesActiveRef.current) {
         const paraEl = document.getElementById(`para-${chunk.paragraphIndex}`);
@@ -1398,12 +1493,25 @@ export function ReaderWorkspace({
         if (gen !== speechGenRef.current) return;
         lastInteractionAtRef.current = Date.now();
       };
+      utterance.onboundary = (ev) => {
+        if (gen !== speechGenRef.current) return;
+        const start = Math.max(0, ev.charIndex);
+        let end = ev.charLength && ev.charLength > 0 ? start + ev.charLength : start;
+        if (end <= start) {
+          const rest = chunk.text.slice(start);
+          const match = rest.match(/^\S+/);
+          end = start + (match ? match[0].length : 1);
+        }
+        setActiveSpeechWordRange({ start, end: Math.min(chunk.text.length, end) });
+      };
       utterance.onend = () => {
         if (gen !== speechGenRef.current || speechStatusRef.current !== "playing") return;
+        setActiveSpeechWordRange(null);
         speakChunkAtRef.current(idx + 1, gen);
       };
       utterance.onerror = (ev) => {
         if (gen !== speechGenRef.current) return;
+        setActiveSpeechWordRange(null);
         if (ev.error === "canceled" || ev.error === "interrupted") return;
         speechStatusRef.current = "idle";
         setSpeechStatus("idle");
@@ -1728,15 +1836,34 @@ export function ReaderWorkspace({
       const before = segment.slice(0, speechPos);
       const spoken = segment.slice(speechPos, speechPos + activeSpeechText.length);
       const after = segment.slice(speechPos + activeSpeechText.length);
+      const wordRange =
+        activeSpeechWordRange &&
+        activeSpeechWordRange.start < spoken.length &&
+        activeSpeechWordRange.end > activeSpeechWordRange.start
+          ? {
+              start: Math.max(0, activeSpeechWordRange.start),
+              end: Math.min(spoken.length, activeSpeechWordRange.end),
+            }
+          : null;
       return (
         <Fragment key={`${keyPrefix}-sp`}>
           {before}
-          <mark
-            data-active-speech="true"
-            className="rounded-[4px] bg-[var(--accent)]/18 px-0.5 text-inherit underline decoration-[var(--accent)] decoration-2 underline-offset-4"
-          >
-            {spoken}
-          </mark>
+          {wordRange ? (
+            <span data-active-speech="true">
+              {spoken.slice(0, wordRange.start)}
+              <mark className="rounded-[3px] bg-[var(--accent)]/40 px-0.5 text-[var(--text)]">
+                {spoken.slice(wordRange.start, wordRange.end)}
+              </mark>
+              {spoken.slice(wordRange.end)}
+            </span>
+          ) : (
+            <mark
+              data-active-speech="true"
+              className="rounded-[4px] bg-[var(--accent)]/18 px-0.5 text-inherit underline decoration-[var(--accent)] decoration-2 underline-offset-4"
+            >
+              {spoken}
+            </mark>
+          )}
           {after}
         </Fragment>
       );
@@ -1980,8 +2107,43 @@ export function ReaderWorkspace({
                 </div>
               )}
 
-              {/* Silk Reading Ribbon & Jump-Back Action */}
+              {/* Offline Cache & Silk Reading Ribbon */}
               <div className="relative flex shrink-0 items-center gap-1.5">
+                {isCloudBook && (
+                  <button
+                    type="button"
+                    disabled={offlineBusy}
+                    onClick={handleToggleOffline}
+                    title={
+                      !hasProAccess
+                        ? "Offline mode (Pro feature)"
+                        : isSavedOffline
+                          ? "Saved offline · Click to remove"
+                          : "Save book for offline reading"
+                    }
+                    aria-label={
+                      isSavedOffline
+                        ? "Saved for offline reading"
+                        : "Save book for offline reading"
+                    }
+                    className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition-colors disabled:opacity-60 ${
+                      isSavedOffline
+                        ? "border-[var(--accent-emerald)]/45 bg-[var(--accent-emerald)]/12 text-[var(--accent-emerald)]"
+                        : "border-[var(--border)] bg-[var(--surface-2)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                    }`}
+                  >
+                    {offlineBusy ? (
+                      <Loader2 className="h-3 w-3 animate-spin shrink-0" />
+                    ) : isSavedOffline ? (
+                      <CheckCircle2 className="h-3 w-3 shrink-0" strokeWidth={2} />
+                    ) : (
+                      <CloudDownload className="h-3 w-3 shrink-0" strokeWidth={2} />
+                    )}
+                    <span className="hidden sm:inline">
+                      {isSavedOffline ? "Offline Ready" : "Save Offline"}
+                    </span>
+                  </button>
+                )}
                 {isAwayFromPinnedRibbon && ribbon && (
                   <button
                     type="button"
@@ -3137,21 +3299,21 @@ export function ReaderWorkspace({
       {selectionAnchor && !eraserOn && (
         <div
           role="toolbar"
-          aria-label="Highlight selected text"
+          aria-label="Highlight or translate selected text"
           onPointerDown={(e) => e.preventDefault()}
           onMouseDown={(e) => e.preventDefault()}
           style={{
             top: `${selectionAnchor.top}px`,
             left: `${selectionAnchor.left}px`,
           }}
-          className="fixed z-50 -translate-x-1/2"
+          className="fixed z-50 flex max-w-[calc(100vw-16px)] -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)]/95 p-1 shadow-[var(--shadow-lift)] backdrop-blur-md"
         >
           <button
             type="button"
             onClick={handleApplySelectionHighlight}
             aria-label={`Highlight in ${selectedColorLabel}`}
             title={`Highlight in ${selectedColorLabel}`}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)]/95 px-3 py-1.5 text-xs font-semibold text-[var(--text)] shadow-[var(--shadow-lift)] backdrop-blur-md transition-transform hover:bg-[var(--surface-2)] active:scale-95"
+            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-[var(--text)] transition-transform hover:bg-[var(--surface-2)] active:scale-95"
           >
             <Highlighter className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={2} />
             <span>Highlight</span>
@@ -3161,7 +3323,38 @@ export function ReaderWorkspace({
               aria-hidden="true"
             />
           </button>
+
+          <div className="h-4 w-px bg-[var(--border)]" aria-hidden="true" />
+
+          <button
+            type="button"
+            onClick={handleOpenTranslate}
+            aria-label="Translate selected text"
+            title={hasProAccess ? "Translate selection" : "Translate (Pro feature)"}
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--text)] transition-transform hover:bg-[var(--surface-2)] active:scale-95"
+          >
+            <Languages className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={2} />
+            <span>Translate</span>
+          </button>
         </div>
+      )}
+
+      {translateTarget && (
+        <TranslatePopupDialog
+          sourceText={translateTarget.sourceText}
+          initialTargetLang={translateLang}
+          lockedPro={translateTarget.lockedPro}
+          onChangeTargetLang={(lang) => {
+            setTranslateLang(lang);
+            try {
+              window.localStorage.setItem("sankalp_translate_lang", lang);
+            } catch {
+              // Ignore storage failures
+            }
+          }}
+          onToast={showBriefToast}
+          onClose={() => setTranslateTarget(null)}
+        />
       )}
 
       {toast && (

@@ -9,19 +9,19 @@ import { useAuthSession } from "@/lib/useAuthSession";
 import type { BillingPlanId } from "@/lib/types";
 
 const FREE_ITEMS = [
-  "Full access to all reading features for 7 days",
-  "100 MB private cloud storage (up to 25 MB per file)",
+  "7-day free trial of Pro features included",
+  "50 MB private cloud storage forever (up to 20 MB per file)",
   "Clean reading across PDF, EPUB, and TXT",
-  "Audio reading, search, and reading progress sync",
-  "No credit card required",
+  "Standard Read Aloud, highlighting, and search",
+  "Books & highlights stay safe even after trial ends",
 ];
 
 const MONTHLY_ITEMS = [
   "5 GB private cloud storage (no per-file size limit)",
-  "Uninterrupted access after your 7-day trial",
+  "Offline reading mode & word translation popup",
+  "Custom Read Aloud speed, voice selector & all highlight colors",
   "Seamless sync across all your devices",
-  "Automatic access to new features & study tools as they launch",
-  "Switch or cancel anytime",
+  "Pay via UPI or Card · Cancel anytime",
 ];
 
 const SIX_MONTH_ITEMS = [
@@ -58,20 +58,20 @@ export function Pricing() {
           Fair prices, built for readers
         </h2>
         <p className="mt-1.5 text-[15px] text-[var(--muted)]">
-          Try every feature free for 7 days with a 100 MB starter vault. Upgrade to unlock 5 GB storage and uninterrupted access from ₹99 ($1.29)/month.
+          Start Free with a 50 MB vault (includes a 7-day Pro trial). Upgrade anytime for 5 GB storage, Offline Mode, and Translate from ₹99 ($1.29)/month.
         </p>
 
         <div className="mt-5 sm:mt-6 grid gap-4 sm:gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {/* Card 1: 7-Day Free Trial (₹0 / $0) */}
+          {/* Card 1: Free (₹0 / $0) */}
           <div className="scroll-reveal hover-lift shadow-classic-card flex flex-col justify-between rounded-[18px] sm:rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-7">
             <div>
-              <p className="font-serif text-[18px] sm:text-[20px] font-semibold text-[var(--text)]">7-Day Free Trial</p>
+              <p className="font-serif text-[18px] sm:text-[20px] font-semibold text-[var(--text)]">Free</p>
               <p className="mt-1.5 sm:mt-2 font-serif text-[26px] sm:text-[34px] font-bold text-[var(--text)]">
                 ₹0{" "}
-                <span className="text-[14px] sm:text-[16px] font-normal text-[var(--muted)]">($0) / 7 days</span>
+                <span className="text-[14px] sm:text-[16px] font-normal text-[var(--muted)]">($0)</span>
               </p>
               <p className="mt-1 text-[12px] sm:text-[13px] text-[var(--muted)]">
-                Try the full experience free
+                Includes 7-day Pro trial · No card required
               </p>
 
               <ul className="mt-4 sm:mt-6 space-y-2 text-[13px] sm:text-[15px] text-[var(--muted)]">
@@ -88,7 +88,7 @@ export function Pricing() {
               href="/dashboard"
               className="mt-6 sm:mt-8 inline-flex min-h-[42px] sm:min-h-[44px] w-full items-center justify-center rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] px-5 text-[13px] sm:text-[14px] font-semibold text-[var(--text)] hover:border-[var(--accent)]"
             >
-              Start 7-Day Free Trial
+              Start Free (50 MB Vault)
             </Link>
           </div>
 
@@ -165,8 +165,33 @@ export function Pricing() {
         </div>
 
         <p className="mt-5 text-center text-[13px] text-[var(--muted)]">
-          Pay cleanly with UPI or card. Personal 1-account license · Switch or cancel anytime.
+          Pay cleanly with UPI or card · No auto-renewal or surprise charges.
         </p>
+
+        <div className="mt-6 grid gap-3 sm:grid-cols-3 rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 text-xs text-[var(--muted)]">
+          <div>
+            <p className="font-semibold text-[var(--text)]">When your plan ends</p>
+            <p className="mt-1 leading-relaxed">
+              No auto-debit. You return to the 50 MB Free plan, and your highlights stay safe. If you&apos;re over 50 MB, you get a 7-day grace window to export, trim books, or renew.
+            </p>
+          </div>
+          <div>
+            <p className="font-semibold text-[var(--text)]">Clear 7-day refund policy</p>
+            <p className="mt-1 leading-relaxed">
+              Full refund for duplicate charges, failed activations, or within 7 days of your first paid pass — just email{" "}
+              <a href="mailto:sankalpreader03@gmail.com" className="font-medium text-[var(--accent)] hover:underline">
+                sankalpreader03@gmail.com
+              </a>
+              .
+            </p>
+          </div>
+          <div>
+            <p className="font-semibold text-[var(--text)]">Built for focused reading</p>
+            <p className="mt-1 leading-relaxed">
+              Crafted in India for distraction-free PDF, EPUB &amp; TXT reading with zero ads, zero lock-in, and direct email support.
+            </p>
+          </div>
+        </div>
       </div>
 
       <AuthDialog

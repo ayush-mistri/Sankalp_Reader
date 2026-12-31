@@ -11,6 +11,7 @@ import { BillingContentInline } from "@/components/dashboard/BillingContentInlin
 import { DashboardContent } from "@/components/dashboard/DashboardContent";
 import { DashboardSidebar, type DashboardTab } from "@/components/dashboard/DashboardSidebar";
 import { HelpContentInline } from "@/components/dashboard/HelpContentInline";
+import { HighlightsContentInline } from "@/components/dashboard/HighlightsContentInline";
 import { LibraryContentInline } from "@/components/dashboard/LibraryContentInline";
 import { ProfileMenu, type ProfileSection } from "@/components/dashboard/ProfileMenu";
 import { allowHomeNavigation } from "@/components/landing/LandingAuthRedirect";
@@ -28,7 +29,7 @@ import {
   fetchAndHydrateWorkspaceFromDb,
   startWorkspaceAutoSync,
 } from "@/lib/workspaceSync";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, formatBytes } from "@/lib/api";
 import type { BookItem } from "@/lib/types";
 import { getSampleBook } from "@/lib/sampleBooks";
 import { useAuthSession } from "@/lib/useAuthSession";
@@ -38,6 +39,7 @@ import type { BillingPlanId } from "@/lib/types";
 const TAB_TITLES: Record<DashboardTab, string> = {
   home: "Overview",
   library: "Library",
+  highlights: "Highlights",
   game: "Word Flash",
 };
 
@@ -69,6 +71,30 @@ export default function DashboardPage() {
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [oauthError, setOauthError] = useState<string | null>(null);
   const [authRefreshKey, setAuthRefreshKey] = useState(0);
+  const [dismissedTrialUserId, setDismissedTrialUserId] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      return window.localStorage.getItem("sankalp_trial_ended_dismissed_user");
+    } catch {
+      return null;
+    }
+  });
+  const showTrialEndedDialog = Boolean(
+    user?.trialExpired &&
+      !user?.isAdmin &&
+      dismissedTrialUserId !== user.id &&
+      profileSection !== "billing"
+  );
+
+  function dismissTrialEndedDialog() {
+    if (!user?.id) return;
+    try {
+      window.localStorage.setItem("sankalp_trial_ended_dismissed_user", user.id);
+    } catch {
+      // Ignore storage failures
+    }
+    setDismissedTrialUserId(user.id);
+  }
   const librarySnap = useSyncExternalStore(
     subscribeLibrary,
     getLibrarySnapshot,
@@ -410,38 +436,7 @@ export default function DashboardPage() {
             readerBookId ? "overflow-hidden" : "overflow-x-clip md:overflow-y-auto md:overscroll-contain"
           }`}
         >
-          {user?.trialExpired && profileSection !== "billing" && profileSection !== "settings" && profileSection !== "help" ? (
-            <div className="panel-enter mx-auto flex max-w-xl flex-col items-center justify-center px-4 py-12 sm:py-20 text-center">
-              <div className="shadow-classic-hero w-full rounded-[20px] border border-[#D4A359]/45 bg-[var(--surface)] p-6 sm:p-8">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--eyebrow)]">
-                  7-Day Free Trial Ended
-                </p>
-                <h2 className="mt-2 font-serif text-2xl sm:text-3xl font-semibold text-[var(--text)]">
-                  Continue with Sankalp Membership
-                </h2>
-                <p className="mt-2.5 text-sm leading-relaxed text-[var(--muted)]">
-                  Your 7-day full-access trial has finished. Your uploaded books, highlights, and notes are safely preserved — activate a Membership plan to unlock your 5 GB Reading Desk again.
-                </p>
-
-                <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => handleSelectProfileSection("billing")}
-                    className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center rounded-[12px] bg-[var(--accent)] px-6 text-xs font-semibold text-[var(--accent-fg)] shadow-sm hover:bg-[var(--accent-hover)]"
-                  >
-                    Upgrade Membership (from ₹99/mo)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectProfileSection("profile")}
-                    className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] px-5 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)]"
-                  >
-                    Profile &amp; Export
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : readerBookId && activeBook ? (
+          {readerBookId && activeBook ? (
             <ReaderWorkspace
               key={`reader-${readerBookId}`}
               bookId={readerBookId}
@@ -502,6 +497,41 @@ export default function DashboardPage() {
               key={`tab-${activeTab}`}
               className="panel-enter w-full px-3.5 py-4 sm:px-7 sm:py-7 lg:px-9 lg:py-8"
             >
+              {user && !user.isAdmin && user.usedStorageBytes > user.maxStorageBytes && (
+                <div
+                  role="status"
+                  className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#D99B26]/45 bg-[#D99B26]/10 px-4 py-3 text-xs"
+                >
+                  <p className="min-w-0 flex-1 leading-relaxed text-[var(--text)]">
+                    <strong className="font-semibold">7-Day Storage Grace Window:</strong>{" "}
+                    Your vault uses{" "}
+                    <span className="font-mono font-semibold">
+                      {formatBytes(user.usedStorageBytes)}
+                    </span>{" "}
+                    of your{" "}
+                    <span className="font-mono font-semibold">
+                      {formatBytes(user.maxStorageBytes)}
+                    </span>{" "}
+                    Free limit. Export or remove extra books within 7 days, or renew Pro — your highlights stay safe.
+                  </p>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTab("library")}
+                      className="inline-flex min-h-[32px] cursor-pointer items-center rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 font-semibold text-[var(--text)] hover:border-[var(--accent)]"
+                    >
+                      Manage Library
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectProfileSection("billing")}
+                      className="inline-flex min-h-[32px] cursor-pointer items-center rounded-[8px] bg-[var(--accent)] px-3 font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
+                    >
+                      Renew Pro
+                    </button>
+                  </div>
+                </div>
+              )}
               {activeTab === "home" && (
                 <DashboardContent
                   onOpenBook={handleOpenBook}
@@ -518,11 +548,57 @@ export default function DashboardPage() {
                   }}
                 />
               )}
+              {activeTab === "highlights" && (
+                <HighlightsContentInline onOpenBook={handleOpenBook} />
+              )}
               {activeTab === "game" && <WordFlashGameInline />}
             </div>
           )}
         </section>
       </div>
+
+      {showTrialEndedDialog && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="trial-ended-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+        >
+          <div className="shadow-classic-hero dialog-enter w-full max-w-md rounded-[20px] border border-[#D4A359]/45 bg-[var(--surface)] p-6 text-center">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--eyebrow)]">
+              7-Day Pro Trial Ended
+            </p>
+            <h2 id="trial-ended-title" className="mt-2 font-serif text-2xl font-semibold text-[var(--text)]">
+              Continue on Free Plan
+            </h2>
+            <p className="mt-2.5 text-sm leading-relaxed text-[var(--muted)]">
+              Your 7-day Pro trial is now off, and you can continue reading on the{" "}
+              <strong className="text-[var(--text)]">Free plan (50 MB vault · up to 20 MB per file)</strong>.
+              All your uploaded books and highlights are safely preserved.
+            </p>
+
+            <div className="mt-6 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={dismissTrialEndedDialog}
+                className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-[12px] bg-[var(--accent)] px-5 text-xs font-semibold text-[var(--accent-fg)] shadow-sm hover:bg-[var(--accent-hover)]"
+              >
+                Continue with Free (50 MB)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  dismissTrialEndedDialog();
+                  handleSelectProfileSection("billing");
+                }}
+                className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] px-5 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)]"
+              >
+                Upgrade to Pro (from ₹99/mo)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <AuthDialog
         open={authDialogMode !== null}

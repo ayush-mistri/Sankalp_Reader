@@ -95,10 +95,23 @@ export default function TermsPage() {
               4. Storage Quotas &amp; Acceptable Use
             </h2>
             <p>
-              Free private vaults include 100 MB of cloud storage, with a maximum file size of 25 MB
-              per uploaded book. If you reach your storage quota, existing books and highlights
-              remain accessible, and you may free capacity at any time by permanently deleting
-              items from your Trash.
+              Free private vaults include 50 MB of cloud storage, with a maximum file size of
+              20 MB per uploaded book (plus a 7-day Pro feature trial for new accounts). Paid plans
+              are one-time passes with no auto-renewal. When a trial or paid plan ends, your
+              highlights and notes stay safe; if your vault exceeds 50 MB, you receive a 7-day
+              grace window to export/download your books, delete unused files under 50 MB, or renew
+              Pro before excess files above 50 MB may be cleared.
+            </p>
+            <p>
+              Refunds are provided for duplicate charges, failed activations, unresolved technical
+              issues, or within 7 days of a first-time purchase by writing to{" "}
+              <a
+                href="mailto:sankalpreader03@gmail.com"
+                className="font-semibold text-[var(--accent)] hover:underline"
+              >
+                sankalpreader03@gmail.com
+              </a>
+              .
             </p>
             <p>
               You agree not to misuse the Service, attempt to bypass storage or rate limits, probe

@@ -319,17 +319,15 @@ export function SettingsContentInline({
                   className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                     isPaidMember
                       ? "border border-[var(--accent)]/40 bg-[var(--accent)]/15 text-[var(--accent)]"
-                      : user.trialExpired
-                      ? "border border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-text)]"
                       : "border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)]"
                   }`}
                 >
                   {isPaidMember
                     ? `${user.plan} Member`
                     : user.isTrialActive
-                    ? "7-Day Trial Active"
+                    ? "7-Day Pro Trial"
                     : user.trialExpired
-                    ? "Trial Ended"
+                    ? "Free Plan"
                     : `${user.plan} Plan`}
                 </span>
               </div>

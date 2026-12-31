@@ -1569,6 +1569,51 @@ export function exportBookMetaMap(): Record<string, SyncedBookMetaEntry> {
   return map;
 }
 
+const OFFLINE_BOOKS_STORAGE_KEY = "sankalp_offline_books_v1";
+
+export function getOfflineBookIds(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(OFFLINE_BOOKS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function isBookSavedOffline(bookId: string): boolean {
+  return getOfflineBookIds().includes(bookId);
+}
+
+export function setBookSavedOffline(bookId: string, saved: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    const current = new Set(getOfflineBookIds());
+    if (saved) current.add(bookId);
+    else current.delete(bookId);
+    window.localStorage.setItem(OFFLINE_BOOKS_STORAGE_KEY, JSON.stringify(Array.from(current)));
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+export async function cacheCloudBookOffline(bookId: string, downloadUrl: string): Promise<void> {
+  const res = await fetch(downloadUrl);
+  if (!res.ok) {
+    throw new Error("Could not download book for offline reading.");
+  }
+  const blob = await res.blob();
+  await saveBookBlob(bookId, blob);
+  setBookSavedOffline(bookId, true);
+}
+
+export async function removeCloudBookOffline(bookId: string): Promise<void> {
+  await deleteBookBlob(bookId);
+  setBookSavedOffline(bookId, false);
+}
+
 export function hydrateWorkspaceStoresFromCloud(payload: {
   readingStatsJson?: string;
   foldersJson?: string;

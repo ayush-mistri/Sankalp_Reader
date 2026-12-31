@@ -70,6 +70,32 @@ export function clearSessionNotice() {
   emitAuthChange();
 }
 
+const OFFLINE_USER_CACHE_KEY = "sankalp-offline-user-v1";
+
+function saveOfflineUserCache(user: UserProfile | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (user) {
+      window.localStorage.setItem(OFFLINE_USER_CACHE_KEY, JSON.stringify(user));
+    } else {
+      window.localStorage.removeItem(OFFLINE_USER_CACHE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function readOfflineUserCache(): UserProfile | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(OFFLINE_USER_CACHE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as UserProfile;
+  } catch {
+    return null;
+  }
+}
+
 export function setAuthSession(
   token: string | null,
   user: UserProfile | null,
@@ -83,8 +109,10 @@ export function setAuthSession(
     try {
       if (token && user) {
         window.localStorage.setItem("sankalp-has-session", "1");
+        saveOfflineUserCache(user);
       } else {
         window.localStorage.removeItem("sankalp-has-session");
+        saveOfflineUserCache(null);
       }
     } catch {
       // Ignore storage errors
@@ -144,6 +172,16 @@ export async function refreshSession(): Promise<AuthResponse | null> {
       setAuthSession(data.accessToken, data.user, null);
       return data;
     } catch {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        const cachedUser = readOfflineUserCache();
+        if (cachedUser) {
+          inMemoryAccessToken = null;
+          currentUser = cachedUser;
+          authChecked = true;
+          emitAuthChange();
+          return null;
+        }
+      }
       setAuthSession(null, null, null);
       return null;
     } finally {

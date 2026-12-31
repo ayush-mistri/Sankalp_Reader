@@ -69,7 +69,7 @@ export function BillingContentInline({
             Billing &amp; Plan
           </h1>
           <p className="mt-1 text-[13px] sm:text-[14px] text-[var(--muted)]">
-            Try every feature free for 7 days with a 100 MB starter vault. Continue with Membership for 5 GB storage at ₹99 ($1.29)/month or ₹499 ($5.99) for 6 months.
+            Start Free with 50 MB (includes a 7-day Pro trial). Upgrade to Pro for 5 GB storage, Offline Mode, and Translate at ₹99 ($1.29)/month or ₹499 ($5.99) for 6 months.
           </p>
         </div>
       </div>
@@ -122,27 +122,27 @@ export function BillingContentInline({
         </p>
       )}
 
-      {/* Three Plan Cards: Free Forever, Monthly, 6 Months */}
-      <div className="grid gap-4 sm:gap-6 md:grid-cols-2 xl:grid-cols-3 items-stretch">
-        {/* Card 1: 7-Day Free Trial */}
+      {/* Three Plan Cards: Free, Monthly, 6 Months */}
+      <div className="grid gap-4 sm:gap-6 md:grid-cols-2 lg:grid-cols-3 items-stretch">
+        {/* Card 1: Free */}
         <div className="shadow-classic-card hover-lift flex flex-col justify-between rounded-[18px] sm:rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-7">
           <div>
             <span className="inline-flex rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--accent)]">
-              {user?.trialExpired ? "Trial Ended" : user?.isTrialActive ? "Active Trial" : "7-Day Trial"}
+              {user?.trialExpired ? "Free Plan Active" : user?.isTrialActive ? "7-Day Pro Trial" : "Free Plan"}
             </span>
             <h2 className="mt-2.5 sm:mt-3 font-serif text-xl sm:text-2xl font-semibold text-[var(--text)]">
-              7-Day Free Trial
+              Free
             </h2>
             <p className="mt-1.5 sm:mt-2 font-serif text-2xl sm:text-3xl font-bold text-[var(--text)]">
-              ₹0 <span className="text-sm font-normal text-[var(--muted)]">($0) / 7 days</span>
+              ₹0 <span className="text-sm font-normal text-[var(--muted)]">($0)</span>
             </p>
             <ul className="mt-5 space-y-2.5 text-sm text-[var(--muted)]">
               {[
-                "Full access to all reading features for 7 days",
-                "100 MB private cloud storage (up to 25 MB per file)",
+                "7-day free trial of Pro features included",
+                "50 MB private cloud storage forever (up to 20 MB per file)",
                 "Clean reading across PDF, EPUB, and TXT",
-                "Audio reading, search, and reading progress sync",
-                "No credit card required",
+                "Standard Read Aloud, highlighting, and search",
+                "Books & highlights stay safe even after trial ends",
               ].map((item) => (
                 <li key={item} className="flex items-start gap-2.5">
                   <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
@@ -154,8 +154,8 @@ export function BillingContentInline({
 
           <div className="mt-6 rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3 text-xs text-[var(--muted)]">
             {user?.trialExpired
-              ? `Trial ended · ${formatBytes(usedBytes)} stored safely. Upgrade to continue.`
-              : `Trial vault active · ${formatBytes(usedBytes)} of ${formatBytes(maxBytes)} used`}
+              ? `Free plan active · ${formatBytes(usedBytes)} of ${formatBytes(maxBytes)} used (Pro trial ended)`
+              : `Vault active · ${formatBytes(usedBytes)} of ${formatBytes(maxBytes)} used`}
           </div>
         </div>
 

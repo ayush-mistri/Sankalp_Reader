@@ -34,12 +34,12 @@ export function StorageMeter({
 
       {trialDaysLeft !== null && (
         <p className="mt-1.5 font-mono text-[11px] font-semibold text-[var(--accent)]">
-          7-day free trial · {trialDaysLeft} {trialDaysLeft === 1 ? "day" : "days"} left
+          7-day Pro trial · {trialDaysLeft} {trialDaysLeft === 1 ? "day" : "days"} left
         </p>
       )}
       {trialExpired && (
-        <p className="mt-1.5 font-mono text-[11px] font-semibold text-[var(--danger-text)]">
-          Trial ended · Upgrade to continue
+        <p className="mt-1.5 font-mono text-[11px] font-medium text-[var(--muted)]">
+          Free plan · 50 MB vault (Pro trial ended)
         </p>
       )}
 
@@ -63,12 +63,16 @@ export function StorageMeter({
         />
       </div>
 
-      {(isWarning || isFull) && (
-        <p className="mt-2.5 flex items-center gap-1.5 text-xs text-[var(--muted)]">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#D99B26]" strokeWidth={1.75} />
-          {isFull
-            ? "Storage is full. Remove a book or upgrade to Premium (5 GB)."
-            : "You've used over 80% of your storage."}
+      {(usedBytes > maxBytes || isWarning || isFull) && (
+        <p className="mt-2.5 flex items-start gap-1.5 text-xs text-[var(--muted)]">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D99B26]" strokeWidth={1.75} />
+          <span>
+            {usedBytes > maxBytes
+              ? "Over your 50 MB Free limit. You have a 7-day grace window to export or remove extra books under 50 MB, or renew Pro — your highlights stay safe."
+              : isFull
+              ? "Storage is full. Remove a book or upgrade to Pro (5 GB)."
+              : "You've used over 80% of your storage."}
+          </span>
         </p>
       )}
     </div>

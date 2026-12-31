@@ -4,6 +4,7 @@ import Link from "next/link";
 import {
   BarChart3,
   CreditCard,
+  Highlighter,
   Home,
   Library,
   Lightbulb,
@@ -33,6 +34,7 @@ import {
 export type DashboardTab =
   | "home"
   | "library"
+  | "highlights"
   | "game";
 
 interface DashboardSidebarProps {
@@ -48,6 +50,7 @@ interface DashboardSidebarProps {
 const NAV_ITEMS: { id: DashboardTab; label: string; icon: typeof Home }[] = [
   { id: "home", label: "Overview", icon: Home },
   { id: "library", label: "Library", icon: Library },
+  { id: "highlights", label: "Highlights", icon: Highlighter },
 ];
 
 const ADMIN_NAV_ITEMS: { id: AdminTab; label: string; icon: typeof Shield }[] = [
@@ -77,7 +80,7 @@ export function DashboardSidebar({
   );
   const guestUsedBytes = getGuestUsedStorageBytes(books, trash);
   const usedBytes = user ? user.usedStorageBytes : guestUsedBytes;
-  const maxBytes = user ? user.maxStorageBytes : 100 * 1024 * 1024;
+  const maxBytes = user ? user.maxStorageBytes : 50 * 1024 * 1024;
   const usedPct =
     maxBytes > 0 && usedBytes > 0
       ? Math.min(100, Math.max(2, Math.round((usedBytes / maxBytes) * 100)))
@@ -288,23 +291,28 @@ export function DashboardSidebar({
       </aside>
 
       {/* Mobile Drawer */}
-      {mobileOpen && (
+      <div
+        className={`fixed inset-0 z-[60] flex p-2 pt-[max(0.5rem,env(safe-area-inset-top))] md:hidden transition-opacity duration-300 ease-out ${
+          mobileOpen ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
+        }`}
+        role="dialog"
+        aria-modal={mobileOpen ? "true" : undefined}
+        aria-hidden={!mobileOpen}
+        aria-label="Workspace navigation"
+      >
         <div
-          className="fixed inset-0 z-50 flex p-2 pt-[max(0.5rem,env(safe-area-inset-top))] md:hidden"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Workspace navigation"
+          className="fixed inset-0 cursor-pointer bg-black/60 backdrop-blur-[2px]"
+          onClick={onCloseMobile}
+          aria-hidden="true"
+        />
+        <aside
+          className={`shadow-classic-hero relative z-10 h-full w-72 max-w-[85vw] overflow-y-auto overscroll-contain rounded-[14px] border border-[var(--sidebar-border)] bg-[var(--sidebar-bg)] text-[var(--sidebar-text)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            mobileOpen ? "translate-x-0" : "-translate-x-[110%]"
+          }`}
         >
-          <div
-            className="fixed inset-0 cursor-pointer bg-black/60 backdrop-blur-[2px]"
-            onClick={onCloseMobile}
-            aria-hidden="true"
-          />
-          <aside className="shadow-classic-hero relative z-10 h-full w-72 max-w-[85vw] overflow-y-auto overscroll-contain rounded-[14px] border border-[var(--sidebar-border)] bg-[var(--sidebar-bg)] text-[var(--sidebar-text)]">
-            {sidebarContent}
-          </aside>
-        </div>
-      )}
+          {sidebarContent}
+        </aside>
+      </div>
       <ConfirmDialog
         open={confirmLogoutOpen}
         title="Sign out?"

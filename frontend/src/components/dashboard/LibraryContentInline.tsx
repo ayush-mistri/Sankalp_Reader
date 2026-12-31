@@ -37,6 +37,7 @@ import {
   removeBookFromFolder,
   renameLibraryFolder,
   restoreBookFromTrash,
+  saveBookBlob,
   softDeleteBook,
   subscribeFolders,
   subscribeLibrary,
@@ -206,6 +207,7 @@ export function LibraryContentInline({
         method: "POST",
         body: JSON.stringify({}),
       });
+      await saveBookBlob(confirmed.id || bookId, file).catch(() => {});
 
       const cloudBooks = await apiFetch<BookItem[]>("/api/books");
       syncCloudBooksToStore(cloudBooks);
