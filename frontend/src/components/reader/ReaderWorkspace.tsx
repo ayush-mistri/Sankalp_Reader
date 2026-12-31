@@ -1455,7 +1455,6 @@ export function ReaderWorkspace({
       const chunk = chunks[idx];
       speechChunkIndexRef.current = idx;
       setSpeechChunkIndex(idx);
-      setActiveSpeechWordRange(null);
       if (speechWordTimerRef.current !== null) {
         window.clearInterval(speechWordTimerRef.current);
         speechWordTimerRef.current = null;
@@ -1513,6 +1512,11 @@ export function ReaderWorkspace({
         };
       });
       const estDurationMs = Math.max(600, (totalChars / (13.5 * Math.max(0.5, utterance.rate))) * 1000);
+      if (wordTimings.length > 0) {
+        setActiveSpeechWordRange({ start: wordTimings[0].start, end: wordTimings[0].end });
+      } else {
+        setActiveSpeechWordRange(null);
+      }
       let elapsedMs = 0;
       let lastTick = Date.now();
 
@@ -1585,6 +1589,22 @@ export function ReaderWorkspace({
 
       window.speechSynthesis.speak(utterance);
     };
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden" && speechStatusRef.current === "playing") {
+        speechStatusRef.current = "paused";
+        speechNeedsRespeakRef.current = true;
+        setSpeechStatus("paused");
+        if (typeof window !== "undefined" && "speechSynthesis" in window) {
+          window.speechSynthesis.cancel();
+        }
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
   }, []);
 
   function startSpeech() {
